@@ -478,11 +478,20 @@ app.get('/api/images/usages', auth, async (req, res) => {
     const imgPath = validateImagePath(req.query.path);
     const imageUrl = `/content/images${imgPath}`;
     const token = makeGhostJwt(config.ghostAdminApiKey);
-    const apiUrl = `${config.ghostAdminApiUrl}/ghost/api/admin/posts/?limit=100&fields=id,title,url,html`;
-    const resp = await fetch(apiUrl, { headers: { Authorization: `Ghost ${token}` } });
-    if (!resp.ok) return res.status(502).json({ error: 'Ghost API error', status: resp.status });
-    const data = await resp.json();
-    const usages = (data.posts || [])
+    const headers = { Authorization: `Ghost ${token}` };
+    const base = `${config.ghostAdminApiUrl}/ghost/api/admin`;
+    const [postsResp, pagesResp] = await Promise.all([
+      fetch(`${base}/posts/?limit=all&fields=id,title,url,html`, { headers }),
+      fetch(`${base}/pages/?limit=all&fields=id,title,url,html`, { headers }),
+    ]);
+    if (!postsResp.ok && !pagesResp.ok)
+      return res.status(502).json({ error: 'Ghost API error', status: postsResp.status });
+    const [postsData, pagesData] = await Promise.all([
+      postsResp.ok ? postsResp.json() : { posts: [] },
+      pagesResp.ok ? pagesResp.json() : { pages: [] },
+    ]);
+    const all = [...(postsData.posts || []), ...(pagesData.pages || [])];
+    const usages = all
       .filter(p => p.html && p.html.includes(imageUrl))
       .map(p => ({ id: p.id, title: p.title, url: p.url }));
     res.json({ configured: true, usages });
