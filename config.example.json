@@ -4,17 +4,16 @@
   "ghostContentPath": "/var/www/ghost/content/images",
   "allowedExtensions": ["jpg", "jpeg", "png", "gif", "webp", "svg"],
   "maxFileSizeMB": 10,
-  "categories": [
-    "General",
-    "Blog",
-    "Logos",
-    "Avatars",
-    "Cover"
-  ],
+  "categories": ["General"],
   "users": [
     {
-      "username": "YOUR_USERNAME",
-      "password": "YOUR_SECURE_PASSWORD_MIN_16_CHARS"
+      "username": "admin",
+      "password": "change-me"
     }
-  ]
+  ],
+
+  "convertToWebp": false,
+
+  "ghostAdminApiUrl": "https://deine-ghost-seite.com",
+  "ghostAdminApiKey": "id:secret_hex_aus_ghost_admin_integrations"
 }
