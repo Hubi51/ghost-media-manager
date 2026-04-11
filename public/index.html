@@ -263,6 +263,36 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block;
   }
 
+  /* TABS */
+  .tab-bar { display:flex; border-bottom:1px solid var(--border); padding:0 24px; flex-shrink:0; }
+  .tab-btn { padding:12px 20px; font-size:13px; font-weight:500; border:none; background:transparent;
+    color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; transition:all 0.15s; }
+  .tab-btn.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .tab-btn:hover:not(.active) { color:var(--text); }
+
+  /* FILE ICON THUMB */
+  .file-icon-thumb { display:flex; align-items:center; justify-content:center; font-size:36px; background:var(--bg3); }
+
+  /* BULK ACTION BAR */
+  .bulk-action-bar {
+    position:sticky; bottom:0; background:var(--bg2); border-top:1px solid var(--border);
+    padding:12px 24px; display:flex; align-items:center; gap:12px;
+    flex-shrink:0; z-index:10; box-shadow:0 -4px 16px rgba(0,0,0,0.3);
+  }
+  .bulk-action-bar select {
+    background:var(--bg3); border:1px solid var(--border); border-radius:8px;
+    padding:6px 10px; color:var(--text); font-family:var(--font); font-size:13px; outline:none;
+  }
+  .bulk-checkbox {
+    position:absolute; top:8px; left:8px; width:20px; height:20px;
+    background:var(--bg2); border:2px solid var(--border); border-radius:4px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:12px; color:white; z-index:2; transition:all 0.15s;
+  }
+  .img-card.bulk-selected .bulk-checkbox { background:var(--accent); border-color:var(--accent); }
+  .img-card.bulk-selected { border-color:var(--accent); box-shadow:0 0 0 2px rgba(124,106,247,0.4); }
+  .list-item.bulk-selected { border-color:var(--accent); background:rgba(124,106,247,0.05); }
+
   /* UPLOAD ZONE */
   .upload-zone {
     margin: 16px 24px;
@@ -613,6 +643,7 @@
       <span id="image-count">0 Bilder</span>
     </div>
     <div class="header-right">
+      <button class="btn ghost-btn sm" onclick="exportZip()">💾 Export ZIP</button>
       <button class="btn ghost-btn sm" onclick="logout()">Abmelden</button>
     </div>
   </header>
@@ -633,6 +664,10 @@
 
     <!-- Main -->
     <main>
+      <div class="tab-bar">
+        <button class="tab-btn active" id="tab-images" onclick="switchTab('images')">🖼️ Bilder</button>
+        <button class="tab-btn" id="tab-files" onclick="switchTab('files')">📄 Dateien</button>
+      </div>
       <div class="toolbar">
         <input type="text" class="search-box" id="search" placeholder="Bilder suchen..." oninput="filterImages()">
         <div class="view-toggle">
@@ -644,6 +679,7 @@
           <span>Skalierte anzeigen</span>
         </label>
         <span class="muted-badge" id="resized-count-badge" style="display:none"></span>
+        <button class="btn ghost-btn sm" id="select-toggle-btn" onclick="toggleSelectionMode()">☑ Auswählen</button>
       </div>
 
       <div class="upload-zone" id="upload-zone">
@@ -665,6 +701,12 @@
       <div class="image-grid" id="image-container">
         <div class="grid-view" id="image-grid"></div>
       </div>
+      <div id="bulk-action-bar" class="bulk-action-bar" style="display:none">
+        <span id="bulk-count-label">0 ausgewählt</span>
+        <select id="bulk-category-select"></select>
+        <button class="btn sm" onclick="bulkSetCategory()">Kategorie setzen</button>
+        <button class="btn danger sm" onclick="bulkDelete()">🗑️ Löschen</button>
+      </div>
     </main>
 
     <!-- Detail Panel -->
@@ -673,7 +715,7 @@
         <h3>Bilddetails</h3>
         <button class="btn ghost-btn sm" onclick="closeDetail()">✕</button>
       </div>
-      <div class="detail-preview">
+      <div class="detail-preview" id="detail-preview">
         <img id="detail-img" src="" alt="">
       </div>
       <div class="detail-fields">
@@ -688,7 +730,7 @@
           </div>
           <button class="btn sm" style="margin-top:6px;width:100%;" onclick="copyUrl()">📋 URL kopieren</button>
         </div>
-        <div class="field-group">
+        <div class="field-group" id="detail-resize-section">
           <label>Ghost Bildgrößen</label>
           <div id="resize-url-list"></div>
         </div>
@@ -745,10 +787,13 @@ let filtered = [];
 let selectedImage = null;
 let currentCategory = 'all';
 let currentView = 'grid';
+let currentTab = 'images';
 let categories = [];
 let siteUrl = window.location.origin;
 let metaTimer = null;
 let showResized = false;
+let selectionMode = false;
+let selectedPaths = new Set();
 
 // AUTH
 async function checkAuth() {
@@ -861,6 +906,7 @@ function refreshCategoriesUI() {
 
   updateCounts();
   if (document.getElementById('cat-modal').style.display !== 'none') renderCatList();
+  if (selectionMode) populateBulkCategorySelect();
 }
 
 // CATEGORY MODAL
@@ -1002,8 +1048,12 @@ async function loadImages() {
 }
 
 function applyResizedFilter() {
-  images = showResized ? allImages : allImages.filter(img => !img.isResized);
-  const hiddenCount = allImages.filter(img => img.isResized).length;
+  const tabFiltered = currentTab === 'images'
+    ? allImages.filter(img => img.isImage)
+    : allImages.filter(img => !img.isImage);
+  images = showResized ? tabFiltered : tabFiltered.filter(img => !img.isResized);
+  const hiddenCount = currentTab === 'images'
+    ? allImages.filter(img => img.isImage && img.isResized).length : 0;
   const badge = document.getElementById('resized-count-badge');
   if (hiddenCount > 0) {
     badge.textContent = `${hiddenCount} versteckt`;
@@ -1020,8 +1070,111 @@ function toggleResized() {
   filterImages();
 }
 
+function switchTab(tab) {
+  if (selectionMode) toggleSelectionMode();
+  currentTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b =>
+    b.classList.toggle('active', b.id === `tab-${tab}`));
+  document.getElementById('upload-zone').style.display = tab === 'images' ? '' : 'none';
+  applyResizedFilter();
+  updateCounts();
+  filterImages();
+}
+
+function exportZip() {
+  toast('💾', 'Export wird vorbereitet...');
+  window.location.href = showResized ? '/api/export/zip?all=true' : '/api/export/zip';
+}
+
+// BULK ACTIONS
+function toggleSelectionMode() {
+  selectionMode = !selectionMode;
+  selectedPaths.clear();
+  const btn = document.getElementById('select-toggle-btn');
+  const bar = document.getElementById('bulk-action-bar');
+  if (selectionMode) {
+    btn.textContent = '✕ Abbrechen';
+    btn.classList.remove('ghost-btn');
+    bar.style.display = 'flex';
+    populateBulkCategorySelect();
+    closeDetail();
+  } else {
+    btn.textContent = '☑ Auswählen';
+    btn.classList.add('ghost-btn');
+    bar.style.display = 'none';
+  }
+  updateBulkCount();
+  renderImages();
+}
+
+function populateBulkCategorySelect() {
+  const sel = document.getElementById('bulk-category-select');
+  sel.innerHTML = '<option value="">Kategorie wählen...</option>' +
+    categories.map(cat => `<option value="${cat}">${cat}</option>`).join('');
+}
+
+function updateBulkCount() {
+  document.getElementById('bulk-count-label').textContent = `${selectedPaths.size} ausgewählt`;
+}
+
+function toggleSelect(imgPath) {
+  if (selectedPaths.has(imgPath)) selectedPaths.delete(imgPath);
+  else selectedPaths.add(imgPath);
+  updateBulkCount();
+  renderImages();
+}
+
+async function bulkSetCategory() {
+  const category = document.getElementById('bulk-category-select').value;
+  if (!category || selectedPaths.size === 0) return;
+  const imagePaths = Array.from(selectedPaths);
+  const res = await fetch('/api/images/bulk-meta', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ imagePaths, category })
+  });
+  if (res.ok) {
+    allImages.forEach(img => { if (selectedPaths.has(img.path)) img.category = category; });
+    applyResizedFilter();
+    updateCounts();
+    selectedPaths.clear();
+    updateBulkCount();
+    filterImages();
+    toast('✅', `${imagePaths.length} Einträge kategorisiert`);
+  } else {
+    const data = await res.json().catch(() => ({}));
+    toast('❌', data.error || 'Fehler');
+  }
+}
+
+async function bulkDelete() {
+  if (selectedPaths.size === 0) return;
+  const count = selectedPaths.size;
+  if (!confirm(`${count} Einträge wirklich löschen?`)) return;
+  const imagePaths = Array.from(selectedPaths);
+  const res = await fetch('/api/images/bulk', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ imagePaths })
+  });
+  if (res.ok) {
+    const data = await res.json();
+    allImages = allImages.filter(img => !selectedPaths.has(img.path));
+    selectedPaths.clear();
+    applyResizedFilter();
+    updateCounts();
+    filterImages();
+    toggleSelectionMode();
+    toast('🗑️', `${data.deleted} Einträge gelöscht`);
+  } else {
+    const data = await res.json().catch(() => ({}));
+    toast('❌', data.error || 'Fehler');
+  }
+}
+
 function updateCounts() {
-  document.getElementById('image-count').textContent = `${images.length} Bilder`;
+  const label = currentTab === 'images' ? 'Bilder' : 'Dateien';
+  document.getElementById('image-count').textContent = `${images.length} ${label}`;
   document.getElementById('count-all').textContent = images.length;
   categories.forEach(cat => {
     const el = document.getElementById(`count-${cat.replace(/\s/g,'-')}`);
@@ -1052,17 +1205,36 @@ function formatSize(bytes) {
   return (bytes/(1024*1024)).toFixed(1) + ' MB';
 }
 
+function getFileIcon(name) {
+  const ext = name.split('.').pop().toLowerCase();
+  const map = { pdf:'📄', mp4:'🎬', mov:'🎬', avi:'🎬', webm:'🎬',
+    mp3:'🎵', wav:'🎵', ogg:'🎵', doc:'📝', docx:'📝', xls:'📊',
+    xlsx:'📊', ppt:'📊', pptx:'📊', zip:'📦', txt:'📃' };
+  return map[ext] || '📁';
+}
+
 function renderImages() {
   const grid = document.getElementById('image-grid');
+  const emptyIcon = currentTab === 'images' ? '🖼️' : '📄';
+  const emptyText = currentTab === 'images' ? 'Keine Bilder gefunden' : 'Keine Dateien gefunden';
   if (filtered.length === 0) {
-    grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="icon">🖼️</div><p>Keine Bilder gefunden</p></div>`;
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="icon">${emptyIcon}</div><p>${emptyText}</p></div>`;
     return;
   }
 
   if (currentView === 'grid') {
-    grid.innerHTML = filtered.map(img => `
-      <div class="img-card ${selectedImage?.path === img.path ? 'selected' : ''}" onclick="selectImage('${img.path}')">
-        <img class="thumb" src="${siteUrl}${img.url}" alt="${img.alt||img.name}" loading="lazy">
+    grid.innerHTML = filtered.map(img => {
+      const isSel = selectedPaths.has(img.path);
+      const thumb = img.isImage
+        ? `<img class="thumb" src="${siteUrl}${img.url}" alt="${img.alt||img.name}" loading="lazy">`
+        : `<div class="thumb file-icon-thumb">${getFileIcon(img.name)}</div>`;
+      const checkbox = selectionMode
+        ? `<div class="bulk-checkbox">${isSel ? '✓' : ''}</div>` : '';
+      const clickFn = selectionMode ? `toggleSelect('${img.path}')` : `selectImage('${img.path}')`;
+      const selClass = isSel ? 'bulk-selected' : (selectedImage?.path === img.path ? 'selected' : '');
+      return `<div class="img-card ${selClass}" onclick="${clickFn}">
+        ${checkbox}
+        ${thumb}
         <div class="info">
           <div class="filename">${img.name}</div>
           <div class="meta-row">
@@ -1070,11 +1242,18 @@ function renderImages() {
             <span class="size">${formatSize(img.size)}</span>
           </div>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   } else {
-    grid.innerHTML = filtered.map(img => `
-      <div class="list-item ${selectedImage?.path === img.path ? 'selected' : ''}" onclick="selectImage('${img.path}')">
-        <img class="list-thumb" src="${siteUrl}${img.url}" alt="${img.alt||img.name}" loading="lazy">
+    grid.innerHTML = filtered.map(img => {
+      const isSel = selectedPaths.has(img.path);
+      const thumb = img.isImage
+        ? `<img class="list-thumb" src="${siteUrl}${img.url}" alt="${img.alt||img.name}" loading="lazy">`
+        : `<div class="list-thumb file-icon-thumb" style="width:40px;height:40px;font-size:20px;border-radius:6px;">${getFileIcon(img.name)}</div>`;
+      const clickFn = selectionMode ? `toggleSelect('${img.path}')` : `selectImage('${img.path}')`;
+      const selClass = isSel ? 'bulk-selected' : (selectedImage?.path === img.path ? 'selected' : '');
+      return `<div class="list-item ${selClass}" onclick="${clickFn}">
+        ${thumb}
         <div class="list-info">
           <div class="list-name">${img.name}</div>
           <div class="list-meta">${img.category} · ${formatSize(img.size)}</div>
@@ -1082,7 +1261,8 @@ function renderImages() {
         <div class="list-actions">
           <button class="btn ghost-btn sm" onclick="event.stopPropagation();copyUrlDirect('${img.url}')">📋</button>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   }
 }
 
@@ -1097,17 +1277,21 @@ function setView(view, btn) {
 
 // SELECT
 function selectImage(imgPath) {
+  if (selectionMode) return;
   selectedImage = images.find(i => i.path === imgPath);
   if (!selectedImage) return;
 
+  const isImg = selectedImage.isImage;
   document.getElementById('detail-panel').classList.remove('hidden');
-  document.getElementById('detail-img').src = `${siteUrl}${selectedImage.url}`;
+  document.getElementById('detail-preview').style.display = isImg ? '' : 'none';
+  document.getElementById('detail-resize-section').style.display = isImg ? '' : 'none';
+  if (isImg) document.getElementById('detail-img').src = `${siteUrl}${selectedImage.url}`;
   document.getElementById('detail-name').value = selectedImage.name;
   document.getElementById('detail-url').textContent = `${siteUrl}${selectedImage.url}`;
   document.getElementById('detail-alt').value = selectedImage.alt || '';
   document.getElementById('detail-size').value = formatSize(selectedImage.size);
   document.getElementById('detail-category').value = selectedImage.category || '';
-  renderResizeUrls(selectedImage.url);
+  if (isImg) renderResizeUrls(selectedImage.url);
   renderImages();
 }
 
