@@ -1,0 +1,299 @@
+const express = require('express');
+const multer = require('multer');
+const session = require('express-session');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const config = JSON.parse(fs.readFileSync('./config.json', 'utf8'));
+const CONTENT_PATH = path.resolve(config.ghostContentPath);
+
+if (!fs.existsSync(CONTENT_PATH)) {
+  console.error(`ERROR: ghostContentPath does not exist: ${CONTENT_PATH}`);
+  process.exit(1);
+}
+
+const app = express();
+
+// FIX #1: Security headers
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com"],
+      imgSrc: ["'self'", "data:", "blob:"],
+      connectSrc: ["'self'"],
+    }
+  },
+  crossOriginEmbedderPolicy: false,
+}));
+
+// FIX #2: Rate limiting - brute force protection
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: 'Too many login attempts. Try again in 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 200,
+});
+
+app.use('/api/', apiLimiter);
+
+// FIX #3: Secure session config
+const SESSION_SECRET = config.sessionSecret || crypto.randomBytes(32).toString('hex');
+
+app.use(session({
+  secret: SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  name: 'gmm.sid',
+  cookie: {
+    maxAge: 24 * 60 * 60 * 1000,
+    httpOnly: true,
+    secure: false, // nginx handles SSL
+    sameSite: 'strict',
+  }
+}));
+
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+app.use(express.static('public'));
+
+const auth = (req, res, next) => {
+  if (req.session.authenticated) return next();
+  res.status(401).json({ error: 'Unauthorized' });
+};
+
+// FIX #4: Proper path traversal prevention
+const isSafePath = (userPath) => {
+  try {
+    const resolved = path.resolve(CONTENT_PATH, '.' + userPath);
+    return resolved.startsWith(CONTENT_PATH + path.sep) || resolved === CONTENT_PATH;
+  } catch { return false; }
+};
+
+const resolveSafe = (userPath) => {
+  const resolved = path.resolve(CONTENT_PATH, '.' + userPath);
+  if (!isSafePath(userPath)) throw new Error('Path traversal detected');
+  return resolved;
+};
+
+// FIX #5: SVG sanitization - strip XSS payloads
+const sanitizeSvg = (filePath) => {
+  try {
+    if (path.extname(filePath).toLowerCase() !== '.svg') return;
+    let content = fs.readFileSync(filePath, 'utf8');
+    content = content.replace(/<script[\s\S]*?<\/script>/gi, '');
+    content = content.replace(/\son\w+="[^"]*"/gi, '');
+    content = content.replace(/\son\w+='[^']*'/gi, '');
+    content = content.replace(/javascript:/gi, '');
+    fs.writeFileSync(filePath, content, 'utf8');
+  } catch (e) {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    throw new Error('SVG sanitization failed');
+  }
+};
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const year = new Date().getFullYear();
+    const month = String(new Date().getMonth() + 1).padStart(2, '0');
+    const dir = path.join(CONTENT_PATH, year.toString(), month);
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const name = path.basename(file.originalname, ext)
+      .toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').substring(0, 60);
+    cb(null, `${name}-${Date.now()}${ext}`);
+  }
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: config.maxFileSizeMB * 1024 * 1024, files: 20 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
+    if (!config.allowedExtensions.includes(ext)) return cb(new Error('File type not allowed'));
+    const allowedMimes = ['image/jpeg','image/png','image/gif','image/webp','image/svg+xml'];
+    if (!allowedMimes.includes(file.mimetype)) return cb(new Error('MIME type not allowed'));
+    cb(null, true);
+  }
+});
+
+const metaPath = './metadata.json';
+const getMeta = () => {
+  if (!fs.existsSync(metaPath)) return {};
+  try { return JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch { return {}; }
+};
+const saveMeta = (meta) => fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+
+// FIX #6: Skip symlinks when scanning
+const getAllImages = (dir, baseDir) => {
+  if (!fs.existsSync(dir)) return [];
+  const results = [];
+  for (const item of fs.readdirSync(dir)) {
+    if (item.startsWith('.')) continue;
+    const fullPath = path.join(dir, item);
+    const stat = fs.lstatSync(fullPath);
+    if (stat.isSymbolicLink()) continue;
+    if (stat.isDirectory()) {
+      results.push(...getAllImages(fullPath, baseDir));
+    } else {
+      const ext = path.extname(item).toLowerCase().replace('.', '');
+      if (config.allowedExtensions.includes(ext)) {
+        results.push({
+          path: fullPath.replace(baseDir, '').replace(/\\/g, '/'),
+          name: item, size: stat.size, modified: stat.mtime
+        });
+      }
+    }
+  }
+  return results;
+};
+
+const validateCategory = (cat) => {
+  if (!cat) return 'Allgemein';
+  const safe = String(cat).substring(0, 50);
+  return config.categories.includes(safe) ? safe : 'Allgemein';
+};
+const validateAlt = (alt) => String(alt || '').replace(/[<>]/g, '').substring(0, 200);
+const validateImagePath = (p) => {
+  if (!p || typeof p !== 'string') throw new Error('Invalid path');
+  if (!isSafePath(p)) throw new Error('Path traversal detected');
+  return p;
+};
+
+// FIX #7: Constant-time comparison + session regeneration (session fixation)
+app.post('/api/login', loginLimiter, (req, res) => {
+  const { username, password } = req.body;
+
+  // Support both single password mode and username+password mode
+  let match = false;
+
+  if (config.users && config.users.length > 0) {
+    // Multi-user mode: check username + password pairs
+    const user = config.users.find(u => u.username === username);
+    if (user) {
+      const provided = Buffer.alloc(64); provided.write(String(password || ''));
+      const expected = Buffer.alloc(64); expected.write(String(user.password));
+      match = crypto.timingSafeEqual(provided, expected) && password === user.password;
+    }
+  } else {
+    // Legacy single-password mode (backwards compatible)
+    const provided = Buffer.alloc(64); provided.write(String(password || ''));
+    const expected = Buffer.alloc(64); expected.write(String(config.password || ''));
+    match = crypto.timingSafeEqual(provided, expected) && password === config.password;
+  }
+
+  if (match) {
+    req.session.regenerate((err) => {
+      if (err) return res.status(500).json({ error: 'Session error' });
+      req.session.authenticated = true;
+      req.session.username = username;
+      res.json({ success: true });
+    });
+  } else {
+    res.status(401).json({ error: 'Falscher Benutzername oder Passwort' });
+  }
+});
+
+app.post('/api/logout', (req, res) => { req.session.destroy(); res.json({ success: true }); });
+app.get('/api/auth', (req, res) => res.json({ authenticated: !!req.session.authenticated }));
+
+app.get('/api/config', auth, (req, res) => res.json({
+  siteName: config.siteName,
+  categories: config.categories,
+  allowedExtensions: config.allowedExtensions,
+  maxFileSizeMB: config.maxFileSizeMB
+}));
+
+app.get('/api/images', auth, (req, res) => {
+  try {
+    const images = getAllImages(CONTENT_PATH, CONTENT_PATH);
+    const meta = getMeta();
+    res.json(images.map(img => ({
+      ...img,
+      category: meta[img.path]?.category || 'Allgemein',
+      alt: meta[img.path]?.alt || '',
+      url: `/content/images${img.path}`
+    })));
+  } catch { res.status(500).json({ error: 'Failed to list images' }); }
+});
+
+app.post('/api/upload', auth, (req, res, next) => {
+  upload.array('files')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message });
+    next();
+  });
+}, (req, res) => {
+  try {
+    if (!req.files?.length) return res.status(400).json({ error: 'No files uploaded' });
+    const meta = getMeta();
+    const category = validateCategory(req.body.category);
+    const uploaded = [];
+    for (const file of req.files) {
+      sanitizeSvg(file.path);
+      const relativePath = file.path.replace(CONTENT_PATH, '').replace(/\\/g, '/');
+      meta[relativePath] = { category, alt: '' };
+      uploaded.push({ name: file.filename, path: relativePath, url: `/content/images${relativePath}`, category });
+    }
+    saveMeta(meta);
+    res.json({ success: true, files: uploaded });
+  } catch { res.status(500).json({ error: 'Upload failed' }); }
+});
+
+app.put('/api/images/meta', auth, (req, res) => {
+  try {
+    const imagePath = validateImagePath(req.body.imagePath);
+    const meta = getMeta();
+    meta[imagePath] = { ...(meta[imagePath] || {}), category: validateCategory(req.body.category), alt: validateAlt(req.body.alt) };
+    saveMeta(meta);
+    res.json({ success: true });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.delete('/api/images', auth, (req, res) => {
+  try {
+    const imagePath = validateImagePath(req.body.imagePath);
+    const fullPath = resolveSafe(imagePath);
+    const stat = fs.lstatSync(fullPath);
+    if (stat.isSymbolicLink() || stat.isDirectory()) return res.status(403).json({ error: 'Not allowed' });
+    fs.unlinkSync(fullPath);
+    const meta = getMeta();
+    delete meta[imagePath];
+    saveMeta(meta);
+    res.json({ success: true });
+  } catch (e) {
+    if (e.code === 'ENOENT') return res.status(404).json({ error: 'File not found' });
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.use('/content/images', (req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET');
+  try { validateImagePath(req.path); next(); }
+  catch { res.status(403).json({ error: 'Forbidden' }); }
+}, express.static(CONTENT_PATH, { dotfiles: 'deny', index: false }));
+
+app.use((err, req, res, next) => {
+  console.error(err.message);
+  res.status(500).json({ error: 'Internal server error' });
+});
+
+// FIX #8: Bind to localhost only - nginx handles external access + SSL
+app.listen(config.port, '127.0.0.1', () => {
+  console.log(`Ghost Media Manager running on http://127.0.0.1:${config.port}`);
+  console.log(`Content path: ${CONTENT_PATH}`);
+});
