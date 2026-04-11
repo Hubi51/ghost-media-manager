@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+// ─── CONFIG ────────────────────────────────────────────────────────────────
 const config = JSON.parse(fs.readFileSync('./config.json', 'utf8'));
 const CONTENT_PATH = path.resolve(config.ghostContentPath);
 
@@ -17,7 +18,7 @@ if (!fs.existsSync(CONTENT_PATH)) {
 
 const app = express();
 
-// FIX #1: Security headers
+// ─── SECURITY HEADERS ──────────────────────────────────────────────────────
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -32,7 +33,7 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
-// FIX #2: Rate limiting - brute force protection
+// ─── RATE LIMITING ─────────────────────────────────────────────────────────
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -41,14 +42,10 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-const apiLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 200,
-});
-
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 200 });
 app.use('/api/', apiLimiter);
 
-// FIX #3: Secure session config
+// ─── SESSION ───────────────────────────────────────────────────────────────
 const SESSION_SECRET = config.sessionSecret || crypto.randomBytes(32).toString('hex');
 
 app.use(session({
@@ -59,8 +56,8 @@ app.use(session({
   cookie: {
     maxAge: 24 * 60 * 60 * 1000,
     httpOnly: true,
-    secure: false, // nginx handles SSL
-    sameSite: 'strict',
+    secure: false, // nginx handles SSL termination
+    sameSite: 'lax',
   }
 }));
 
@@ -68,12 +65,13 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(express.static('public'));
 
+// ─── AUTH ──────────────────────────────────────────────────────────────────
 const auth = (req, res, next) => {
   if (req.session.authenticated) return next();
   res.status(401).json({ error: 'Unauthorized' });
 };
 
-// FIX #4: Proper path traversal prevention
+// ─── PATH SAFETY ───────────────────────────────────────────────────────────
 const isSafePath = (userPath) => {
   try {
     const resolved = path.resolve(CONTENT_PATH, '.' + userPath);
@@ -87,7 +85,7 @@ const resolveSafe = (userPath) => {
   return resolved;
 };
 
-// FIX #5: SVG sanitization - strip XSS payloads
+// ─── SVG SANITIZATION ──────────────────────────────────────────────────────
 const sanitizeSvg = (filePath) => {
   try {
     if (path.extname(filePath).toLowerCase() !== '.svg') return;
@@ -103,6 +101,7 @@ const sanitizeSvg = (filePath) => {
   }
 };
 
+// ─── MULTER STORAGE ────────────────────────────────────────────────────────
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     const year = new Date().getFullYear();
@@ -125,12 +124,13 @@ const upload = multer({
   fileFilter: (req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
     if (!config.allowedExtensions.includes(ext)) return cb(new Error('File type not allowed'));
-    const allowedMimes = ['image/jpeg','image/png','image/gif','image/webp','image/svg+xml'];
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
     if (!allowedMimes.includes(file.mimetype)) return cb(new Error('MIME type not allowed'));
     cb(null, true);
   }
 });
 
+// ─── METADATA ──────────────────────────────────────────────────────────────
 const metaPath = './metadata.json';
 const getMeta = () => {
   if (!fs.existsSync(metaPath)) return {};
@@ -138,7 +138,7 @@ const getMeta = () => {
 };
 const saveMeta = (meta) => fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
 
-// FIX #6: Skip symlinks when scanning
+// ─── IMAGE SCANNER ─────────────────────────────────────────────────────────
 const getAllImages = (dir, baseDir) => {
   if (!fs.existsSync(dir)) return [];
   const results = [];
@@ -162,10 +162,11 @@ const getAllImages = (dir, baseDir) => {
   return results;
 };
 
+// ─── VALIDATION ────────────────────────────────────────────────────────────
 const validateCategory = (cat) => {
-  if (!cat) return 'Allgemein';
+  if (!cat) return 'General';
   const safe = String(cat).substring(0, 50);
-  return config.categories.includes(safe) ? safe : 'Allgemein';
+  return config.categories.includes(safe) ? safe : 'General';
 };
 const validateAlt = (alt) => String(alt || '').replace(/[<>]/g, '').substring(0, 200);
 const validateImagePath = (p) => {
@@ -174,15 +175,14 @@ const validateImagePath = (p) => {
   return p;
 };
 
-// FIX #7: Constant-time comparison + session regeneration (session fixation)
+// ─── ROUTES ────────────────────────────────────────────────────────────────
+
+// Login
 app.post('/api/login', loginLimiter, (req, res) => {
   const { username, password } = req.body;
-
-  // Support both single password mode and username+password mode
   let match = false;
 
   if (config.users && config.users.length > 0) {
-    // Multi-user mode: check username + password pairs
     const user = config.users.find(u => u.username === username);
     if (user) {
       const provided = Buffer.alloc(64); provided.write(String(password || ''));
@@ -190,7 +190,7 @@ app.post('/api/login', loginLimiter, (req, res) => {
       match = crypto.timingSafeEqual(provided, expected) && password === user.password;
     }
   } else {
-    // Legacy single-password mode (backwards compatible)
+    // Legacy single-password mode
     const provided = Buffer.alloc(64); provided.write(String(password || ''));
     const expected = Buffer.alloc(64); expected.write(String(config.password || ''));
     match = crypto.timingSafeEqual(provided, expected) && password === config.password;
@@ -200,11 +200,13 @@ app.post('/api/login', loginLimiter, (req, res) => {
     req.session.regenerate((err) => {
       if (err) return res.status(500).json({ error: 'Session error' });
       req.session.authenticated = true;
-      req.session.username = username;
-      res.json({ success: true });
+      req.session.save((err2) => {
+        if (err2) return res.status(500).json({ error: 'Session save error' });
+        res.json({ success: true });
+      });
     });
   } else {
-    res.status(401).json({ error: 'Falscher Benutzername oder Passwort' });
+    res.status(401).json({ error: 'Wrong username or password' });
   }
 });
 
@@ -224,7 +226,7 @@ app.get('/api/images', auth, (req, res) => {
     const meta = getMeta();
     res.json(images.map(img => ({
       ...img,
-      category: meta[img.path]?.category || 'Allgemein',
+      category: meta[img.path]?.category || 'General',
       alt: meta[img.path]?.alt || '',
       url: `/content/images${img.path}`
     })));
@@ -257,7 +259,7 @@ app.put('/api/images/meta', auth, (req, res) => {
   try {
     const imagePath = validateImagePath(req.body.imagePath);
     const meta = getMeta();
-    meta[imagePath] = { ...(meta[imagePath] || {}), category: validateCategory(req.body.category), alt: validateAlt(req.body.alt) };
+    meta[imagePath] = { category: validateCategory(req.body.category), alt: validateAlt(req.body.alt) };
     saveMeta(meta);
     res.json({ success: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
@@ -280,6 +282,7 @@ app.delete('/api/images', auth, (req, res) => {
   }
 });
 
+// Public image serving with CORS (so images can be used on your Ghost blog)
 app.use('/content/images', (req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET');
@@ -287,12 +290,13 @@ app.use('/content/images', (req, res, next) => {
   catch { res.status(403).json({ error: 'Forbidden' }); }
 }, express.static(CONTENT_PATH, { dotfiles: 'deny', index: false }));
 
+// Error handler
 app.use((err, req, res, next) => {
   console.error(err.message);
   res.status(500).json({ error: 'Internal server error' });
 });
 
-// FIX #8: Bind to localhost only - nginx handles external access + SSL
+// Bind to localhost only — nginx handles external access + SSL
 app.listen(config.port, '127.0.0.1', () => {
   console.log(`Ghost Media Manager running on http://127.0.0.1:${config.port}`);
   console.log(`Content path: ${CONTENT_PATH}`);

@@ -1,0 +1,16 @@
+[Unit]
+Description=Ghost Media Manager
+After=network.target
+
+[Service]
+Type=simple
+User=YOUR_SERVICE_USER
+WorkingDirectory=/opt/ghost-media-manager
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/var/log/ghost-media-manager.log
+StandardError=append:/var/log/ghost-media-manager.log
+
+[Install]
+WantedBy=multi-user.target

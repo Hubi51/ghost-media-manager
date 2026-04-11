@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ghost Media Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0f0f0f;
+    --bg2: #1a1a1a;
+    --bg3: #242424;
+    --border: #2e2e2e;
+    --text: #f0f0f0;
+    --muted: #888;
+    --accent: #7c6af7;
+    --accent2: #a78bfa;
+    --green: #4ade80;
+    --red: #f87171;
+    --yellow: #fbbf24;
+    --radius: 10px;
+    --font: 'DM Sans', sans-serif;
+    --mono: 'DM Mono', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+  }
+
+  /* LOGIN */
+  #login-screen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    background: var(--bg);
+  }
+
+  .login-box {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 48px;
+    width: 360px;
+    text-align: center;
+  }
+
+  .login-box .logo {
+    font-size: 32px;
+    margin-bottom: 8px;
+  }
+
+  .login-box h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .login-box p {
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 32px;
+  }
+
+  .login-box input {
+    width: 100%;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    margin-bottom: 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .login-box input:focus { border-color: var(--accent); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: var(--radius);
+    padding: 10px 20px;
+    font-family: var(--font);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn:hover { background: var(--accent2); transform: translateY(-1px); }
+  .btn.full { width: 100%; justify-content: center; }
+  .btn.danger { background: var(--red); color: white; }
+  .btn.danger:hover { background: #ef4444; }
+  .btn.ghost-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  .btn.ghost-btn:hover { border-color: var(--accent); color: var(--accent); background: transparent; transform: none; }
+  .btn.sm { padding: 6px 12px; font-size: 12px; }
+
+  /* MAIN APP */
+  #app { display: none; height: 100vh; flex-direction: column; }
+
+  /* HEADER */
+  header {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .header-left .logo { font-size: 20px; }
+
+  .header-left h1 {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .header-left span {
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--bg3);
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-family: var(--mono);
+  }
+
+  .header-right { display: flex; align-items: center; gap: 8px; }
+
+  /* LAYOUT */
+  .main-layout {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* SIDEBAR */
+  aside {
+    width: 220px;
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    padding: 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-shrink: 0;
+    overflow-y: auto;
+  }
+
+  .sidebar-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    padding: 8px 8px 4px;
+  }
+
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--muted);
+    transition: all 0.15s;
+    border: 1px solid transparent;
+  }
+
+  .sidebar-item:hover { background: var(--bg3); color: var(--text); }
+  .sidebar-item.active { background: var(--bg3); color: var(--text); border-color: var(--border); }
+  .sidebar-item .count { font-size: 11px; font-family: var(--mono); color: var(--muted); }
+
+  /* MAIN CONTENT */
+  main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* TOOLBAR */
+  .toolbar {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .search-box {
+    flex: 1;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 14px;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .search-box:focus { border-color: var(--accent); }
+
+  .view-toggle {
+    display: flex;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .view-btn {
+    padding: 7px 12px;
+    cursor: pointer;
+    color: var(--muted);
+    border: none;
+    background: transparent;
+    font-size: 16px;
+    transition: all 0.15s;
+  }
+
+  .view-btn.active { background: var(--accent); color: white; }
+
+  /* UPLOAD ZONE */
+  .upload-zone {
+    margin: 16px 24px;
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    flex-shrink: 0;
+  }
+
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(124, 106, 247, 0.05);
+  }
+
+  .upload-zone p { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+  .upload-zone .upload-icon { font-size: 28px; margin-bottom: 6px; }
+
+  .upload-meta {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+    margin-top: 12px;
+  }
+
+  .upload-meta select {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    outline: none;
+  }
+
+  /* IMAGE GRID */
+  .image-grid {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 24px 24px;
+  }
+
+  .grid-view {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+    padding-top: 16px;
+  }
+
+  .list-view {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 16px;
+  }
+
+  /* IMAGE CARD */
+  .img-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+  }
+
+  .img-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .img-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(124,106,247,0.3); }
+
+  .img-card .thumb {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    display: block;
+    background: var(--bg3);
+  }
+
+  .img-card .info {
+    padding: 10px;
+  }
+
+  .img-card .filename {
+    font-size: 12px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 4px;
+  }
+
+  .img-card .meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .img-card .category-badge {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 99px;
+    background: var(--bg3);
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  .img-card .size {
+    font-size: 10px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  /* LIST ITEM */
+  .list-item {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .list-item:hover { border-color: var(--accent); }
+  .list-item.selected { border-color: var(--accent); background: rgba(124,106,247,0.05); }
+
+  .list-item .list-thumb {
+    width: 40px;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 6px;
+    background: var(--bg3);
+    flex-shrink: 0;
+  }
+
+  .list-item .list-info { flex: 1; min-width: 0; }
+
+  .list-item .list-name {
+    font-size: 13px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .list-item .list-meta {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+    margin-top: 2px;
+  }
+
+  .list-item .list-actions { display: flex; gap: 6px; }
+
+  /* DETAIL PANEL */
+  .detail-panel {
+    width: 300px;
+    background: var(--bg2);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow-y: auto;
+  }
+
+  .detail-panel.hidden { display: none; }
+
+  .detail-header {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .detail-header h3 { font-size: 13px; font-weight: 600; }
+
+  .detail-preview {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .detail-preview img {
+    width: 100%;
+    border-radius: 8px;
+    display: block;
+    background: var(--bg3);
+  }
+
+  .detail-fields { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+  .field-group label {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .field-group input,
+  .field-group select {
+    width: 100%;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .field-group input:focus,
+  .field-group select:focus { border-color: var(--accent); }
+
+  .url-box {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .url-box code {
+    flex: 1;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--accent2);
+    word-break: break-all;
+    display: block;
+  }
+
+  .detail-actions {
+    padding: 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* TOAST */
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 18px;
+    font-size: 13px;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    z-index: 999;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  }
+
+  #toast.show { display: flex; animation: slideIn 0.2s ease; }
+  @keyframes slideIn { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+  /* EMPTY STATE */
+  .empty {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--muted);
+  }
+
+  .empty .icon { font-size: 48px; margin-bottom: 12px; }
+  .empty p { font-size: 14px; }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+
+  /* PROGRESS BAR */
+  .progress-bar {
+    height: 3px;
+    background: var(--border);
+    border-radius: 99px;
+    overflow: hidden;
+    margin-top: 12px;
+    display: none;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 99px;
+    width: 0%;
+    transition: width 0.3s;
+  }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="logo">🖼️</div>
+    <h1 id="login-title">Ghost Media Manager</h1>
+    <p>Gib dein Passwort ein um fortzufahren</p>
+    <input type="text" id="username-input" placeholder="Benutzername" autocomplete="username" style="margin-bottom:8px;">
+    <input type="password" id="password-input" placeholder="Passwort" autocomplete="current-password">
+    <div class="progress-bar" id="login-progress">
+      <div class="progress-fill" id="login-fill"></div>
+    </div>
+    <button class="btn full" onclick="login()" style="margin-top:12px;">Anmelden</button>
+    <p id="login-error" style="color:#f87171;font-size:12px;margin-top:8px;display:none;">Falsches Passwort</p>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+  <header>
+    <div class="header-left">
+      <span class="logo">🖼️</span>
+      <h1 id="site-name">Ghost Media Manager</h1>
+      <span id="image-count">0 Bilder</span>
+    </div>
+    <div class="header-right">
+      <button class="btn ghost-btn sm" onclick="logout()">Abmelden</button>
+    </div>
+  </header>
+
+  <div class="main-layout">
+    <!-- Sidebar -->
+    <aside>
+      <div class="sidebar-label">Kategorien</div>
+      <div class="sidebar-item active" data-cat="all" onclick="filterCategory('all', this)">
+        <span>Alle</span>
+        <span class="count" id="count-all">0</span>
+      </div>
+      <div id="category-list"></div>
+    </aside>
+
+    <!-- Main -->
+    <main>
+      <div class="toolbar">
+        <input type="text" class="search-box" id="search" placeholder="Bilder suchen..." oninput="filterImages()">
+        <div class="view-toggle">
+          <button class="view-btn active" title="Grid" onclick="setView('grid', this)">⊞</button>
+          <button class="view-btn" title="Liste" onclick="setView('list', this)">☰</button>
+        </div>
+      </div>
+
+      <div class="upload-zone" id="upload-zone">
+        <div class="upload-icon">⬆️</div>
+        <strong>Bilder hochladen</strong>
+        <p>Klicken oder Dateien hierher ziehen</p>
+        <div class="upload-meta">
+          <select id="upload-category">
+            <option value="">Kategorie wählen...</option>
+          </select>
+          <button class="btn sm" onclick="document.getElementById('file-input').click()">Dateien wählen</button>
+        </div>
+        <div class="progress-bar" id="upload-progress">
+          <div class="progress-fill" id="upload-fill"></div>
+        </div>
+        <input type="file" id="file-input" multiple accept="image/*" style="display:none" onchange="uploadFiles(this.files)">
+      </div>
+
+      <div class="image-grid" id="image-container">
+        <div class="grid-view" id="image-grid"></div>
+      </div>
+    </main>
+
+    <!-- Detail Panel -->
+    <div class="detail-panel hidden" id="detail-panel">
+      <div class="detail-header">
+        <h3>Bilddetails</h3>
+        <button class="btn ghost-btn sm" onclick="closeDetail()">✕</button>
+      </div>
+      <div class="detail-preview">
+        <img id="detail-img" src="" alt="">
+      </div>
+      <div class="detail-fields">
+        <div class="field-group">
+          <label>Dateiname</label>
+          <input type="text" id="detail-name" readonly>
+        </div>
+        <div class="field-group">
+          <label>URL kopieren</label>
+          <div class="url-box">
+            <code id="detail-url"></code>
+          </div>
+          <button class="btn sm" style="margin-top:6px;width:100%;" onclick="copyUrl()">📋 URL kopieren</button>
+        </div>
+        <div class="field-group">
+          <label>Kategorie</label>
+          <select id="detail-category" onchange="updateMeta()">
+            <option value="">Kategorie wählen...</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label>Alt-Text</label>
+          <input type="text" id="detail-alt" placeholder="Bildbeschreibung..." oninput="updateMeta()">
+        </div>
+        <div class="field-group">
+          <label>Größe</label>
+          <input type="text" id="detail-size" readonly>
+        </div>
+      </div>
+      <div class="detail-actions">
+        <button class="btn danger" onclick="deleteImage()">🗑️ Bild löschen</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast">
+  <span id="toast-icon">✅</span>
+  <span id="toast-msg">Gespeichert</span>
+</div>
+
+<script>
+let images = [];
+let filtered = [];
+let selectedImage = null;
+let currentCategory = 'all';
+let currentView = 'grid';
+let categories = [];
+let siteUrl = window.location.origin;
+let metaTimer = null;
+
+// AUTH
+async function checkAuth() {
+  const res = await fetch('/api/auth');
+  const data = await res.json();
+  if (data.authenticated) showApp();
+}
+
+async function login() {
+  const pw = document.getElementById('password-input').value;
+  const un = document.getElementById('username-input').value;
+  const errEl = document.getElementById('login-error');
+  errEl.style.display = 'none';
+  if (!un || !pw) {
+    errEl.textContent = 'Bitte Benutzername und Passwort eingeben';
+    errEl.style.display = 'block';
+    return;
+  }
+  const prog = document.getElementById('login-progress');
+  const fill = document.getElementById('login-fill');
+  prog.style.display = 'block';
+  fill.style.width = '60%';
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: un, password: pw })
+    });
+    fill.style.width = '100%';
+    await new Promise(r => setTimeout(r, 300));
+    if (res.ok) {
+      showApp();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      errEl.textContent = data.error || 'Falsches Benutzername oder Passwort';
+      errEl.style.display = 'block';
+      fill.style.width = '0%';
+      prog.style.display = 'none';
+    }
+  } catch(e) {
+    errEl.textContent = 'Verbindungsfehler – bitte erneut versuchen';
+    errEl.style.display = 'block';
+    fill.style.width = '0%';
+    prog.style.display = 'none';
+  }
+}
+
+async function logout() {
+  await fetch('/api/logout', { method: 'POST' });
+  location.reload();
+}
+
+document.getElementById('password-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') login();
+});
+document.getElementById('username-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('password-input').focus();
+});
+
+async function showApp() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  await loadConfig();
+  await loadImages();
+}
+
+// CONFIG
+async function loadConfig() {
+  const res = await fetch('/api/config');
+  const cfg = await res.json();
+  document.getElementById('site-name').textContent = cfg.siteName;
+  document.title = cfg.siteName;
+  categories = cfg.categories;
+
+  const catSelect = document.getElementById('upload-category');
+  const detailCat = document.getElementById('detail-category');
+  const catList = document.getElementById('category-list');
+
+  categories.forEach(cat => {
+    catSelect.innerHTML += `<option value="${cat}">${cat}</option>`;
+    detailCat.innerHTML += `<option value="${cat}">${cat}</option>`;
+    catList.innerHTML += `
+      <div class="sidebar-item" data-cat="${cat}" onclick="filterCategory('${cat}', this)">
+        <span>${cat}</span>
+        <span class="count" id="count-${cat.replace(/\s/g,'-')}">0</span>
+      </div>`;
+  });
+}
+
+// IMAGES
+async function loadImages() {
+  const res = await fetch('/api/images');
+  images = await res.json();
+  updateCounts();
+  filterImages();
+}
+
+function updateCounts() {
+  document.getElementById('image-count').textContent = `${images.length} Bilder`;
+  document.getElementById('count-all').textContent = images.length;
+  categories.forEach(cat => {
+    const el = document.getElementById(`count-${cat.replace(/\s/g,'-')}`);
+    if (el) el.textContent = images.filter(i => i.category === cat).length;
+  });
+}
+
+function filterCategory(cat, el) {
+  currentCategory = cat;
+  document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+  el.classList.add('active');
+  filterImages();
+}
+
+function filterImages() {
+  const q = document.getElementById('search').value.toLowerCase();
+  filtered = images.filter(img => {
+    const matchCat = currentCategory === 'all' || img.category === currentCategory;
+    const matchQ = !q || img.name.toLowerCase().includes(q) || (img.alt||'').toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+  renderImages();
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/(1024*1024)).toFixed(1) + ' MB';
+}
+
+function renderImages() {
+  const grid = document.getElementById('image-grid');
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="icon">🖼️</div><p>Keine Bilder gefunden</p></div>`;
+    return;
+  }
+
+  if (currentView === 'grid') {
+    grid.innerHTML = filtered.map(img => `
+      <div class="img-card ${selectedImage?.path === img.path ? 'selected' : ''}" onclick="selectImage('${img.path}')">
+        <img class="thumb" src="${siteUrl}${img.url}" alt="${img.alt||img.name}" loading="lazy">
+        <div class="info">
+          <div class="filename">${img.name}</div>
+          <div class="meta-row">
+            <span class="category-badge">${img.category}</span>
+            <span class="size">${formatSize(img.size)}</span>
+          </div>
+        </div>
+      </div>`).join('');
+  } else {
+    grid.innerHTML = filtered.map(img => `
+      <div class="list-item ${selectedImage?.path === img.path ? 'selected' : ''}" onclick="selectImage('${img.path}')">
+        <img class="list-thumb" src="${siteUrl}${img.url}" alt="${img.alt||img.name}" loading="lazy">
+        <div class="list-info">
+          <div class="list-name">${img.name}</div>
+          <div class="list-meta">${img.category} · ${formatSize(img.size)}</div>
+        </div>
+        <div class="list-actions">
+          <button class="btn ghost-btn sm" onclick="event.stopPropagation();copyUrlDirect('${img.url}')">📋</button>
+        </div>
+      </div>`).join('');
+  }
+}
+
+function setView(view, btn) {
+  currentView = view;
+  document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const grid = document.getElementById('image-grid');
+  grid.className = view === 'grid' ? 'grid-view' : 'list-view';
+  renderImages();
+}
+
+// SELECT
+function selectImage(imgPath) {
+  selectedImage = images.find(i => i.path === imgPath);
+  if (!selectedImage) return;
+
+  document.getElementById('detail-panel').classList.remove('hidden');
+  document.getElementById('detail-img').src = `${siteUrl}${selectedImage.url}`;
+  document.getElementById('detail-name').value = selectedImage.name;
+  document.getElementById('detail-url').textContent = `${siteUrl}${selectedImage.url}`;
+  document.getElementById('detail-alt').value = selectedImage.alt || '';
+  document.getElementById('detail-size').value = formatSize(selectedImage.size);
+  document.getElementById('detail-category').value = selectedImage.category || '';
+  renderImages();
+}
+
+function closeDetail() {
+  selectedImage = null;
+  document.getElementById('detail-panel').classList.add('hidden');
+  renderImages();
+}
+
+// COPY URL
+function copyUrl() {
+  if (!selectedImage) return;
+  const url = `${siteUrl}${selectedImage.url}`;
+  navigator.clipboard.writeText(url);
+  toast('✅', 'URL kopiert!');
+}
+
+function copyUrlDirect(url) {
+  navigator.clipboard.writeText(`${siteUrl}${url}`);
+  toast('✅', 'URL kopiert!');
+}
+
+// META UPDATE (debounced)
+function updateMeta() {
+  clearTimeout(metaTimer);
+  metaTimer = setTimeout(async () => {
+    if (!selectedImage) return;
+    const category = document.getElementById('detail-category').value;
+    const alt = document.getElementById('detail-alt').value;
+    await fetch('/api/images/meta', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imagePath: selectedImage.path, category, alt })
+    });
+    selectedImage.category = category;
+    selectedImage.alt = alt;
+    updateCounts();
+    filterImages();
+    toast('💾', 'Gespeichert');
+  }, 800);
+}
+
+// DELETE
+async function deleteImage() {
+  if (!selectedImage) return;
+  if (!confirm(`Bild "${selectedImage.name}" wirklich löschen?`)) return;
+  const res = await fetch('/api/images', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ imagePath: selectedImage.path })
+  });
+  if (res.ok) {
+    images = images.filter(i => i.path !== selectedImage.path);
+    closeDetail();
+    updateCounts();
+    filterImages();
+    toast('🗑️', 'Bild gelöscht');
+  }
+}
+
+// UPLOAD
+async function uploadFiles(files) {
+  if (!files.length) return;
+  const category = document.getElementById('upload-category').value || 'Allgemein';
+  const prog = document.getElementById('upload-progress');
+  const fill = document.getElementById('upload-fill');
+  prog.style.display = 'block';
+  fill.style.width = '20%';
+
+  const formData = new FormData();
+  Array.from(files).forEach(f => formData.append('files', f));
+  formData.append('category', category);
+
+  fill.style.width = '60%';
+  const res = await fetch('/api/upload', { method: 'POST', body: formData });
+  fill.style.width = '100%';
+
+  setTimeout(async () => {
+    prog.style.display = 'none';
+    fill.style.width = '0%';
+    if (res.ok) {
+      const data = await res.json();
+      toast('✅', `${data.files.length} Bild(er) hochgeladen`);
+      await loadImages();
+    } else {
+      toast('❌', 'Upload fehlgeschlagen');
+    }
+  }, 400);
+}
+
+// DRAG & DROP
+const zone = document.getElementById('upload-zone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+zone.addEventListener('drop', e => {
+  e.preventDefault();
+  zone.classList.remove('drag-over');
+  uploadFiles(e.dataTransfer.files);
+});
+
+// TOAST
+function toast(icon, msg) {
+  const t = document.getElementById('toast');
+  document.getElementById('toast-icon').textContent = icon;
+  document.getElementById('toast-msg').textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// INIT
+checkAuth();
+</script>
+</body>
+</html>

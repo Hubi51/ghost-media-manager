@@ -1,0 +1,20 @@
+{
+  "port": 3100,
+  "siteName": "Ghost Media Manager",
+  "ghostContentPath": "/var/www/ghost/content/images",
+  "allowedExtensions": ["jpg", "jpeg", "png", "gif", "webp", "svg"],
+  "maxFileSizeMB": 10,
+  "categories": [
+    "General",
+    "Blog",
+    "Logos",
+    "Avatars",
+    "Cover"
+  ],
+  "users": [
+    {
+      "username": "YOUR_USERNAME",
+      "password": "YOUR_SECURE_PASSWORD_MIN_16_CHARS"
+    }
+  ]
+}

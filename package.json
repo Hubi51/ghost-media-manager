@@ -1,0 +1,19 @@
+{
+  "name": "ghost-media-manager",
+  "version": "1.1.0",
+  "description": "A self-hosted media library for Ghost CMS — upload, organize and reuse images with categories, search and one-click URL copying.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": ["ghost", "cms", "media", "library", "self-hosted", "images"],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "express-rate-limit": "^7.1.5",
+    "express-session": "^1.17.3",
+    "helmet": "^7.1.0",
+    "multer": "^2.0.0"
+  }
+}
