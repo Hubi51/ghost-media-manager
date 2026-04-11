@@ -6,8 +6,10 @@ const rateLimit = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const archiver = require('archiver');
 
 const RESIZED_RE = /_(?:o|\d+)\.[^.]+$/;
+const IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','svg']);
 
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const config = JSON.parse(fs.readFileSync('./config.json', 'utf8'));
@@ -163,13 +165,13 @@ const getAllImages = (dir, baseDir) => {
       results.push(...getAllImages(fullPath, baseDir));
     } else {
       const ext = path.extname(item).toLowerCase().replace('.', '');
-      if (config.allowedExtensions.includes(ext)) {
-        results.push({
-          path: fullPath.replace(baseDir, '').replace(/\\/g, '/'),
-          name: item, size: stat.size, modified: stat.mtime,
-          isResized: RESIZED_RE.test(item)
-        });
-      }
+      if (!ext) continue; // skip files with no extension
+      results.push({
+        path: fullPath.replace(baseDir, '').replace(/\\/g, '/'),
+        name: item, size: stat.size, modified: stat.mtime,
+        isResized: RESIZED_RE.test(item),
+        isImage: IMAGE_EXTENSIONS.has(ext)
+      });
     }
   }
   return results;
@@ -246,6 +248,21 @@ app.post('/api/categories', auth, (req, res) => {
     const name = validateCategoryName(req.body.name);
     if (config.categories.includes(name)) return res.status(409).json({ error: 'Kategorie existiert bereits' });
     config.categories.push(name);
+    saveConfig();
+    res.json({ success: true, categories: config.categories });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.put('/api/categories/order', auth, (req, res) => {
+  try {
+    const { categories: newOrder } = req.body;
+    if (!Array.isArray(newOrder)) return res.status(400).json({ error: 'Ungültige Liste' });
+    if (!newOrder.includes('General')) return res.status(400).json({ error: 'General muss enthalten sein' });
+    const cur = new Set(config.categories);
+    const inc = new Set(newOrder);
+    if (cur.size !== inc.size || [...cur].some(c => !inc.has(c)))
+      return res.status(400).json({ error: 'Kategorien stimmen nicht überein' });
+    config.categories = newOrder;
     saveConfig();
     res.json({ success: true, categories: config.categories });
   } catch (e) { res.status(400).json({ error: e.message }); }
@@ -347,6 +364,72 @@ app.delete('/api/images', auth, (req, res) => {
     if (e.code === 'ENOENT') return res.status(404).json({ error: 'File not found' });
     res.status(400).json({ error: e.message });
   }
+});
+
+// ─── BULK ACTIONS ──────────────────────────────────────────────────────────
+app.delete('/api/images/bulk', auth, (req, res) => {
+  try {
+    const paths = req.body.imagePaths;
+    if (!Array.isArray(paths) || paths.length > 500)
+      return res.status(400).json({ error: 'Ungültige Liste' });
+    const meta = getMeta();
+    let deleted = 0;
+    const errors = [];
+    for (const p of paths) {
+      try {
+        const imgPath = validateImagePath(p);
+        const abs = resolveSafe(imgPath);
+        const stat = fs.lstatSync(abs);
+        if (stat.isSymbolicLink() || stat.isDirectory()) continue;
+        fs.unlinkSync(abs);
+        delete meta[imgPath];
+        deleted++;
+      } catch (e) { if (e.code !== 'ENOENT') errors.push(p); }
+    }
+    saveMeta(meta);
+    res.json({ success: true, deleted, errors });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.put('/api/images/bulk-meta', auth, (req, res) => {
+  try {
+    const paths = req.body.imagePaths;
+    if (!Array.isArray(paths)) return res.status(400).json({ error: 'Ungültige Liste' });
+    const category = validateCategory(req.body.category);
+    const meta = getMeta();
+    let updated = 0;
+    for (const p of paths) {
+      try {
+        const imgPath = validateImagePath(p);
+        meta[imgPath] = { ...meta[imgPath], category };
+        updated++;
+      } catch {}
+    }
+    saveMeta(meta);
+    res.json({ success: true, updated });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+// ─── EXPORT ZIP ────────────────────────────────────────────────────────────
+app.get('/api/export/zip', auth, (req, res) => {
+  try {
+    const includeResized = req.query.all === 'true';
+    const allFiles = getAllImages(CONTENT_PATH, CONTENT_PATH);
+    const toZip = allFiles.filter(f => f.isImage && (includeResized || !f.isResized));
+    const date = new Date().toISOString().split('T')[0];
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="ghost-media-backup-${date}.zip"`);
+    const archive = archiver('zip', { zlib: { level: 6 } });
+    archive.on('error', err => { console.error(err); if (!res.headersSent) res.status(500).end(); });
+    archive.pipe(res);
+    for (const file of toZip) {
+      try {
+        const abs = resolveSafe(file.path);
+        archive.file(abs, { name: file.path.replace(/^\//, '') });
+      } catch { /* skip inaccessible files */ }
+    }
+    archive.finalize();
+  } catch (e) { res.status(500).json({ error: 'Export fehlgeschlagen' }); }
 });
 
 // Public image serving with CORS (so images can be used on your Ghost blog)
