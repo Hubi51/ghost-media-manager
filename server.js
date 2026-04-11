@@ -494,11 +494,7 @@ app.get('/api/images/usages', auth, async (req, res) => {
     const usages = all
       .filter(p => p.html && p.html.includes(imageUrl))
       .map(p => ({ id: p.id, title: p.title, url: p.url }));
-    // Debug: log search details to server console
-    const serien = all.find(p => p.title && p.title.toLowerCase().includes('serien'));
-    if (serien) console.log('[usages debug] Serien page html snippet:', serien.html?.substring(0, 500));
-    console.log('[usages debug] searching for:', imageUrl, '| total pages+posts:', all.length, '| found:', usages.length);
-    res.json({ configured: true, usages, _debug: { searched: imageUrl, total: all.length } });
+    res.json({ configured: true, usages });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
