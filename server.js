@@ -481,8 +481,8 @@ app.get('/api/images/usages', auth, async (req, res) => {
     const headers = { Authorization: `Ghost ${token}` };
     const base = `${config.ghostAdminApiUrl}/ghost/api/admin`;
     const [postsResp, pagesResp] = await Promise.all([
-      fetch(`${base}/posts/?limit=all&fields=id,title,url,html`, { headers }),
-      fetch(`${base}/pages/?limit=all&fields=id,title,url,html`, { headers }),
+      fetch(`${base}/posts/?limit=all&fields=id,title,url,html&formats=html`, { headers }),
+      fetch(`${base}/pages/?limit=all&fields=id,title,url,html&formats=html`, { headers }),
     ]);
     if (!postsResp.ok && !pagesResp.ok)
       return res.status(502).json({ error: 'Ghost API error', status: postsResp.status });
