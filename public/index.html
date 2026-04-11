@@ -342,7 +342,7 @@
 
   .grid-view {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-size, 180px), 1fr));
     gap: 12px;
     padding-top: 16px;
   }
@@ -614,6 +614,55 @@
     border-radius: 6px; padding: 4px 8px; color: var(--text);
     font-family: var(--font); font-size: 13px; outline: none; display: none;
   }
+
+  /* SORT & FILTER */
+  .toolbar-select {
+    background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 7px 10px; color: var(--muted); font-family: var(--font); font-size: 12px;
+    outline: none; cursor: pointer; white-space: nowrap;
+  }
+  .toolbar-select:focus { border-color: var(--accent); }
+  .filter-panel {
+    padding: 10px 24px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
+    background: var(--bg2);
+  }
+  .filter-group label { font-size: 10px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.5px; color: var(--muted); display: block; margin-bottom: 4px; }
+  .filter-group input { background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; color: var(--text); font-family: var(--font);
+    font-size: 12px; outline: none; width: 120px; }
+  .filter-group input:focus { border-color: var(--accent); }
+  .filter-active-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+    display: inline-block; margin-left: 3px; vertical-align: middle; }
+
+  /* TAGS */
+  .tag-list { display: flex; flex-wrap: wrap; gap: 4px; min-height: 4px; }
+  .tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+    background: var(--bg3); border: 1px solid var(--border); border-radius: 99px;
+    font-size: 11px; color: var(--accent2); font-family: var(--mono); }
+  .tag-chip .rm { cursor: pointer; color: var(--muted); font-size: 12px; line-height: 1; }
+  .tag-chip .rm:hover { color: var(--red); }
+  .tag-add-row { display: flex; gap: 6px; margin-top: 6px; }
+  .tag-add-row input { flex: 1; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; color: var(--text); font-family: var(--font);
+    font-size: 12px; outline: none; }
+  .tag-add-row input:focus { border-color: var(--accent); }
+
+  /* CARD SIZE BUTTONS */
+  .size-btns { display: flex; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden; }
+  .size-btn { padding: 6px 10px; cursor: pointer; border: none; background: transparent;
+    color: var(--muted); font-size: 12px; font-family: var(--font); font-weight: 500;
+    transition: all 0.15s; }
+  .size-btn.active { background: var(--accent); color: white; }
+  .size-btn:hover:not(.active) { color: var(--text); }
+
+  /* USAGES */
+  .usage-link { display: block; font-size: 12px; color: var(--accent2); margin-bottom: 4px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    text-decoration: none; }
+  .usage-link:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -674,12 +723,49 @@
           <button class="view-btn active" title="Grid" onclick="setView('grid', this)">⊞</button>
           <button class="view-btn" title="Liste" onclick="setView('list', this)">☰</button>
         </div>
+        <select class="toolbar-select" id="sort-select" onchange="setSort(this.value)">
+          <option value="date-desc">Datum ↓</option>
+          <option value="date-asc">Datum ↑</option>
+          <option value="name-asc">Name A–Z</option>
+          <option value="name-desc">Name Z–A</option>
+          <option value="size-desc">Größe ↓</option>
+          <option value="size-asc">Größe ↑</option>
+        </select>
+        <div class="size-btns">
+          <button class="size-btn" title="Klein" onclick="setCardSize(120, this)">S</button>
+          <button class="size-btn active" title="Mittel" onclick="setCardSize(180, this)">M</button>
+          <button class="size-btn" title="Groß" onclick="setCardSize(260, this)">L</button>
+        </div>
         <label class="resized-toggle">
           <input type="checkbox" id="show-resized-cb" onchange="toggleResized()">
-          <span>Skalierte anzeigen</span>
+          <span>Skalierte</span>
         </label>
         <span class="muted-badge" id="resized-count-badge" style="display:none"></span>
+        <button class="btn ghost-btn sm" id="filter-toggle-btn" onclick="toggleFilterPanel()">🔍 Filter</button>
         <button class="btn ghost-btn sm" id="select-toggle-btn" onclick="toggleSelectionMode()">☑ Auswählen</button>
+      </div>
+      <div id="filter-panel" class="filter-panel" style="display:none">
+        <div class="filter-group">
+          <label>Datum von</label>
+          <input type="date" id="filter-date-from" onchange="applyAdvancedFilter()">
+        </div>
+        <div class="filter-group">
+          <label>Datum bis</label>
+          <input type="date" id="filter-date-to" onchange="applyAdvancedFilter()">
+        </div>
+        <div class="filter-group">
+          <label>Min-Größe (KB)</label>
+          <input type="number" id="filter-size-min" min="0" style="width:90px" oninput="applyAdvancedFilter()">
+        </div>
+        <div class="filter-group">
+          <label>Max-Größe (KB)</label>
+          <input type="number" id="filter-size-max" min="0" style="width:90px" oninput="applyAdvancedFilter()">
+        </div>
+        <div class="filter-group">
+          <label>Tag</label>
+          <input type="text" id="filter-tag" placeholder="Tag suchen..." style="width:120px" oninput="applyAdvancedFilter()">
+        </div>
+        <button class="btn ghost-btn sm" onclick="clearAdvancedFilter()">✕ Löschen</button>
       </div>
 
       <div class="upload-zone" id="upload-zone">
@@ -690,6 +776,9 @@
           <select id="upload-category">
             <option value="">Kategorie wählen...</option>
           </select>
+          <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="checkbox" id="webp-toggle" style="accent-color:var(--accent)"> WebP
+          </label>
           <button class="btn sm" onclick="document.getElementById('file-input').click()">Dateien wählen</button>
         </div>
         <div class="progress-bar" id="upload-progress">
@@ -745,8 +834,27 @@
           <input type="text" id="detail-alt" placeholder="Bildbeschreibung..." oninput="updateMeta()">
         </div>
         <div class="field-group">
+          <label>Tags</label>
+          <div id="detail-tags-list" class="tag-list"></div>
+          <div class="tag-add-row">
+            <input type="text" id="tag-input" placeholder="Tag hinzufügen..." maxlength="30"
+              onkeydown="if(event.key==='Enter') addTag()">
+            <button class="btn sm" onclick="addTag()">+</button>
+          </div>
+        </div>
+        <div class="field-group">
           <label>Größe</label>
           <input type="text" id="detail-size" readonly>
+        </div>
+        <div class="field-group" id="detail-dimensions-group" style="display:none">
+          <label>Abmessungen</label>
+          <input type="text" id="detail-dimensions" readonly>
+        </div>
+        <div class="field-group" id="detail-usages-section" style="display:none">
+          <label>Wo verwendet</label>
+          <div id="detail-usages">
+            <button class="btn ghost-btn sm" onclick="loadUsages()">Suchen</button>
+          </div>
         </div>
       </div>
       <div class="detail-actions">
@@ -794,6 +902,16 @@ let metaTimer = null;
 let showResized = false;
 let selectionMode = false;
 let selectedPaths = new Set();
+let currentSort = 'date-desc';
+let filterVisible = false;
+let filterDateFrom = '';
+let filterDateTo = '';
+let filterSizeMin = '';
+let filterSizeMax = '';
+let filterTagSearch = '';
+let visibleCount = 60;
+let ghostUsagesConfigured = false;
+const PAGE_SIZE = 60;
 
 // AUTH
 async function checkAuth() {
@@ -867,6 +985,8 @@ async function loadConfig() {
   document.getElementById('site-name').textContent = cfg.siteName;
   document.title = cfg.siteName;
   categories = cfg.categories;
+  ghostUsagesConfigured = !!cfg.ghostUsagesConfigured;
+  if (cfg.convertToWebp) document.getElementById('webp-toggle').checked = true;
   refreshCategoriesUI();
 }
 
@@ -1076,6 +1196,7 @@ function switchTab(tab) {
   document.querySelectorAll('.tab-btn').forEach(b =>
     b.classList.toggle('active', b.id === `tab-${tab}`));
   document.getElementById('upload-zone').style.display = tab === 'images' ? '' : 'none';
+  document.getElementById('search').placeholder = tab === 'images' ? 'Bilder suchen...' : 'Dateien suchen...';
   applyResizedFilter();
   updateCounts();
   filterImages();
@@ -1193,9 +1314,27 @@ function filterImages() {
   const q = document.getElementById('search').value.toLowerCase();
   filtered = images.filter(img => {
     const matchCat = currentCategory === 'all' || img.category === currentCategory;
-    const matchQ = !q || img.name.toLowerCase().includes(q) || (img.alt||'').toLowerCase().includes(q);
-    return matchCat && matchQ;
+    const matchQ = !q || img.name.toLowerCase().includes(q)
+      || (img.alt||'').toLowerCase().includes(q)
+      || (img.tags||[]).join(' ').toLowerCase().includes(q);
+    const matchDateFrom = !filterDateFrom || new Date(img.modified) >= new Date(filterDateFrom);
+    const matchDateTo = !filterDateTo || new Date(img.modified) <= new Date(filterDateTo + 'T23:59:59');
+    const matchSizeMin = !filterSizeMin || img.size >= Number(filterSizeMin) * 1024;
+    const matchSizeMax = !filterSizeMax || img.size <= Number(filterSizeMax) * 1024;
+    const matchTag = !filterTagSearch || (img.tags||[]).some(t => t.toLowerCase().includes(filterTagSearch));
+    return matchCat && matchQ && matchDateFrom && matchDateTo && matchSizeMin && matchSizeMax && matchTag;
   });
+  filtered.sort((a, b) => {
+    switch (currentSort) {
+      case 'date-asc':  return new Date(a.modified) - new Date(b.modified);
+      case 'name-asc':  return a.name.localeCompare(b.name);
+      case 'name-desc': return b.name.localeCompare(a.name);
+      case 'size-desc': return b.size - a.size;
+      case 'size-asc':  return a.size - b.size;
+      default:          return new Date(b.modified) - new Date(a.modified);
+    }
+  });
+  visibleCount = PAGE_SIZE;
   renderImages();
 }
 
@@ -1222,8 +1361,10 @@ function renderImages() {
     return;
   }
 
+  const toRender = filtered.slice(0, visibleCount);
+
   if (currentView === 'grid') {
-    grid.innerHTML = filtered.map(img => {
+    grid.innerHTML = toRender.map(img => {
       const isSel = selectedPaths.has(img.path);
       const thumb = img.isImage
         ? `<img class="thumb" src="${siteUrl}${img.url}" alt="${img.alt||img.name}" loading="lazy">`
@@ -1232,6 +1373,8 @@ function renderImages() {
         ? `<div class="bulk-checkbox">${isSel ? '✓' : ''}</div>` : '';
       const clickFn = selectionMode ? `toggleSelect('${img.path}')` : `selectImage('${img.path}')`;
       const selClass = isSel ? 'bulk-selected' : (selectedImage?.path === img.path ? 'selected' : '');
+      const tagBadges = (img.tags||[]).length > 0
+        ? `<div style="display:flex;gap:3px;flex-wrap:wrap;margin-top:4px;">${(img.tags||[]).slice(0,2).map(t => `<span style="font-size:9px;padding:1px 5px;background:var(--bg);border:1px solid var(--border);border-radius:99px;color:var(--accent2);font-family:var(--mono);">${t}</span>`).join('')}</div>` : '';
       return `<div class="img-card ${selClass}" onclick="${clickFn}">
         ${checkbox}
         ${thumb}
@@ -1241,28 +1384,44 @@ function renderImages() {
             <span class="category-badge">${img.category}</span>
             <span class="size">${formatSize(img.size)}</span>
           </div>
+          ${tagBadges}
         </div>
       </div>`;
     }).join('');
   } else {
-    grid.innerHTML = filtered.map(img => {
+    grid.innerHTML = toRender.map(img => {
       const isSel = selectedPaths.has(img.path);
       const thumb = img.isImage
         ? `<img class="list-thumb" src="${siteUrl}${img.url}" alt="${img.alt||img.name}" loading="lazy">`
         : `<div class="list-thumb file-icon-thumb" style="width:40px;height:40px;font-size:20px;border-radius:6px;">${getFileIcon(img.name)}</div>`;
       const clickFn = selectionMode ? `toggleSelect('${img.path}')` : `selectImage('${img.path}')`;
       const selClass = isSel ? 'bulk-selected' : (selectedImage?.path === img.path ? 'selected' : '');
+      const tagStr = (img.tags||[]).length > 0 ? ' · ' + img.tags.join(', ') : '';
       return `<div class="list-item ${selClass}" onclick="${clickFn}">
         ${thumb}
         <div class="list-info">
           <div class="list-name">${img.name}</div>
-          <div class="list-meta">${img.category} · ${formatSize(img.size)}</div>
+          <div class="list-meta">${img.category} · ${formatSize(img.size)}${tagStr}</div>
         </div>
         <div class="list-actions">
           <button class="btn ghost-btn sm" onclick="event.stopPropagation();copyUrlDirect('${img.url}')">📋</button>
         </div>
       </div>`;
     }).join('');
+  }
+
+  if (filtered.length > visibleCount) {
+    const sentinel = document.createElement('div');
+    sentinel.style.cssText = 'height:40px;grid-column:1/-1;';
+    grid.appendChild(sentinel);
+    const obs = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting) {
+        obs.disconnect();
+        visibleCount += PAGE_SIZE;
+        renderImages();
+      }
+    }, { rootMargin: '200px' });
+    obs.observe(sentinel);
   }
 }
 
@@ -1292,6 +1451,34 @@ function selectImage(imgPath) {
   document.getElementById('detail-size').value = formatSize(selectedImage.size);
   document.getElementById('detail-category').value = selectedImage.category || '';
   if (isImg) renderResizeUrls(selectedImage.url);
+
+  // Bilddimensionen
+  const dimGroup = document.getElementById('detail-dimensions-group');
+  if (isImg) {
+    dimGroup.style.display = '';
+    document.getElementById('detail-dimensions').value = 'Lädt...';
+    const imgEl = new Image();
+    imgEl.onload = () => {
+      document.getElementById('detail-dimensions').value =
+        `${imgEl.naturalWidth} × ${imgEl.naturalHeight} px`;
+    };
+    imgEl.onerror = () => { document.getElementById('detail-dimensions').value = '–'; };
+    imgEl.src = `${siteUrl}${selectedImage.url}`;
+  } else {
+    dimGroup.style.display = 'none';
+  }
+
+  // Tags
+  renderTagChips();
+
+  // Verwendungsnachweis
+  const usagesSection = document.getElementById('detail-usages-section');
+  usagesSection.style.display = isImg ? '' : 'none';
+  if (isImg) {
+    document.getElementById('detail-usages').innerHTML =
+      '<button class="btn ghost-btn sm" onclick="loadUsages()">Suchen</button>';
+  }
+
   renderImages();
 }
 
@@ -1338,10 +1525,11 @@ function updateMeta() {
     if (!selectedImage) return;
     const category = document.getElementById('detail-category').value;
     const alt = document.getElementById('detail-alt').value;
+    const tags = selectedImage.tags || [];
     await fetch('/api/images/meta', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imagePath: selectedImage.path, category, alt })
+      body: JSON.stringify({ imagePath: selectedImage.path, category, alt, tags })
     });
     selectedImage.category = category;
     selectedImage.alt = alt;
@@ -1382,6 +1570,7 @@ async function uploadFiles(files) {
   const formData = new FormData();
   Array.from(files).forEach(f => formData.append('files', f));
   formData.append('category', category);
+  formData.append('convertToWebp', document.getElementById('webp-toggle').checked ? 'true' : 'false');
 
   fill.style.width = '60%';
   const res = await fetch('/api/upload', { method: 'POST', body: formData });
@@ -1410,6 +1599,104 @@ zone.addEventListener('drop', e => {
   uploadFiles(e.dataTransfer.files);
 });
 
+// SORT & CARD SIZE
+function setSort(val) {
+  currentSort = val;
+  visibleCount = PAGE_SIZE;
+  filterImages();
+}
+
+function setCardSize(size, btn) {
+  document.documentElement.style.setProperty('--card-size', size + 'px');
+  document.querySelectorAll('.size-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+}
+
+// ADVANCED FILTER
+function toggleFilterPanel() {
+  filterVisible = !filterVisible;
+  document.getElementById('filter-panel').style.display = filterVisible ? 'flex' : 'none';
+  updateFilterBtn();
+}
+
+function updateFilterBtn() {
+  const hasFilter = filterDateFrom || filterDateTo || filterSizeMin || filterSizeMax || filterTagSearch;
+  document.getElementById('filter-toggle-btn').innerHTML =
+    `🔍 Filter${hasFilter ? '<span class="filter-active-dot"></span>' : ''}`;
+}
+
+function applyAdvancedFilter() {
+  filterDateFrom = document.getElementById('filter-date-from').value;
+  filterDateTo = document.getElementById('filter-date-to').value;
+  filterSizeMin = document.getElementById('filter-size-min').value;
+  filterSizeMax = document.getElementById('filter-size-max').value;
+  filterTagSearch = document.getElementById('filter-tag').value.toLowerCase();
+  updateFilterBtn();
+  visibleCount = PAGE_SIZE;
+  filterImages();
+}
+
+function clearAdvancedFilter() {
+  ['filter-date-from','filter-date-to','filter-size-min','filter-size-max','filter-tag']
+    .forEach(id => { document.getElementById(id).value = ''; });
+  filterDateFrom = filterDateTo = filterSizeMin = filterSizeMax = filterTagSearch = '';
+  updateFilterBtn();
+  filterImages();
+}
+
+// TAGS
+function renderTagChips() {
+  const tags = selectedImage?.tags || [];
+  document.getElementById('detail-tags-list').innerHTML = tags.map((t, i) =>
+    `<span class="tag-chip">${t}<span class="rm" onclick="removeTag(${i})">✕</span></span>`
+  ).join('');
+  document.getElementById('tag-input').value = '';
+}
+
+function addTag() {
+  const input = document.getElementById('tag-input');
+  const val = input.value.trim();
+  if (!val || !selectedImage) return;
+  if (!(selectedImage.tags || []).includes(val)) {
+    selectedImage.tags = [...(selectedImage.tags || []), val];
+    renderTagChips();
+    updateMeta();
+  } else {
+    input.value = '';
+  }
+}
+
+function removeTag(idx) {
+  if (!selectedImage) return;
+  selectedImage.tags = (selectedImage.tags || []).filter((_, i) => i !== idx);
+  renderTagChips();
+  updateMeta();
+}
+
+// VERWENDUNGSNACHWEIS
+async function loadUsages() {
+  if (!selectedImage) return;
+  const el = document.getElementById('detail-usages');
+  el.innerHTML = '<span style="font-size:12px;color:var(--muted)">Suche läuft...</span>';
+  try {
+    const res = await fetch(`/api/images/usages?path=${encodeURIComponent(selectedImage.path)}`);
+    const data = await res.json();
+    if (!data.configured) {
+      el.innerHTML = '<span style="font-size:12px;color:var(--muted)">Ghost API nicht konfiguriert — <code style="font-size:10px">ghostAdminApiUrl</code> + <code style="font-size:10px">ghostAdminApiKey</code> in config.json eintragen</span>';
+      return;
+    }
+    if (!data.usages || data.usages.length === 0) {
+      el.innerHTML = '<span style="font-size:12px;color:var(--muted)">Nicht verwendet</span>';
+    } else {
+      el.innerHTML = data.usages.map(u =>
+        `<a class="usage-link" href="${u.url}" target="_blank" rel="noopener">${u.title}</a>`
+      ).join('');
+    }
+  } catch {
+    el.innerHTML = '<span style="font-size:12px;color:var(--red)">Fehler beim Laden</span>';
+  }
+}
+
 // TOAST
 function toast(icon, msg) {
   const t = document.getElementById('toast');
@@ -1420,6 +1707,7 @@ function toast(icon, msg) {
 }
 
 // INIT
+document.documentElement.style.setProperty('--card-size', '180px');
 checkAuth();
 </script>
 </body>

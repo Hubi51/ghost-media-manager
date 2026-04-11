@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const archiver = require('archiver');
+const sharp = require('sharp');
 
 const RESIZED_RE = /_(?:o|\d+)\.[^.]+$/;
 const IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','svg']);
@@ -165,7 +166,7 @@ const getAllImages = (dir, baseDir) => {
       results.push(...getAllImages(fullPath, baseDir));
     } else {
       const ext = path.extname(item).toLowerCase().replace('.', '');
-      if (!ext) continue; // skip files with no extension
+      if (!ext) continue;
       results.push({
         path: fullPath.replace(baseDir, '').replace(/\\/g, '/'),
         name: item, size: stat.size, modified: stat.mtime,
@@ -195,6 +196,24 @@ const validateImagePath = (p) => {
   if (!p || typeof p !== 'string') throw new Error('Invalid path');
   if (!isSafePath(p)) throw new Error('Path traversal detected');
   return p;
+};
+const validateTags = (tags) => {
+  if (!Array.isArray(tags)) return [];
+  return tags
+    .map(t => String(t).trim().substring(0, 30))
+    .filter(t => /^[a-zA-Z0-9\u00C0-\u024F _-]+$/.test(t))
+    .slice(0, 20);
+};
+
+// ─── GHOST JWT HELPER ──────────────────────────────────────────────────────
+const makeGhostJwt = (apiKey) => {
+  const [id, secret] = apiKey.split(':');
+  const secretBuf = Buffer.from(secret, 'hex');
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT', kid: id })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ iat: now, exp: now + 300, aud: '/admin/' })).toString('base64url');
+  const sig = crypto.createHmac('sha256', secretBuf).update(`${header}.${payload}`).digest('base64url');
+  return `${header}.${payload}.${sig}`;
 };
 
 // ─── ROUTES ────────────────────────────────────────────────────────────────
@@ -239,7 +258,9 @@ app.get('/api/config', auth, (req, res) => res.json({
   siteName: config.siteName,
   categories: config.categories,
   allowedExtensions: config.allowedExtensions,
-  maxFileSizeMB: config.maxFileSizeMB
+  maxFileSizeMB: config.maxFileSizeMB,
+  ghostUsagesConfigured: !!(config.ghostAdminApiUrl && config.ghostAdminApiKey),
+  convertToWebp: !!config.convertToWebp,
 }));
 
 // ─── CATEGORY MANAGEMENT ───────────────────────────────────────────────────
@@ -312,6 +333,7 @@ app.get('/api/images', auth, (req, res) => {
       ...img,
       category: meta[img.path]?.category || 'General',
       alt: meta[img.path]?.alt || '',
+      tags: meta[img.path]?.tags || [],
       url: `/content/images${img.path}`
     })));
   } catch { res.status(500).json({ error: 'Failed to list images' }); }
@@ -322,17 +344,29 @@ app.post('/api/upload', auth, (req, res, next) => {
     if (err) return res.status(400).json({ error: err.message });
     next();
   });
-}, (req, res) => {
+}, async (req, res) => {
   try {
     if (!req.files?.length) return res.status(400).json({ error: 'No files uploaded' });
     const meta = getMeta();
     const category = validateCategory(req.body.category);
+    const doWebp = req.body.convertToWebp === 'true' || config.convertToWebp;
     const uploaded = [];
     for (const file of req.files) {
       sanitizeSvg(file.path);
-      const relativePath = file.path.replace(CONTENT_PATH, '').replace(/\\/g, '/');
-      meta[relativePath] = { category, alt: '' };
-      uploaded.push({ name: file.filename, path: relativePath, url: `/content/images${relativePath}`, category });
+      let filePath = file.path;
+      let fileName = file.filename;
+      if (doWebp && ['image/jpeg', 'image/png', 'image/gif'].includes(file.mimetype)) {
+        const webpPath = filePath.replace(/\.[^.]+$/, '.webp');
+        try {
+          await sharp(filePath).webp({ quality: 85 }).toFile(webpPath);
+          fs.unlinkSync(filePath);
+          filePath = webpPath;
+          fileName = fileName.replace(/\.[^.]+$/, '.webp');
+        } catch (e) { console.error('WebP conversion failed:', e.message); }
+      }
+      const relativePath = filePath.replace(CONTENT_PATH, '').replace(/\\/g, '/');
+      meta[relativePath] = { category, alt: '', tags: [] };
+      uploaded.push({ name: fileName, path: relativePath, url: `/content/images${relativePath}`, category });
     }
     saveMeta(meta);
     res.json({ success: true, files: uploaded });
@@ -343,7 +377,11 @@ app.put('/api/images/meta', auth, (req, res) => {
   try {
     const imagePath = validateImagePath(req.body.imagePath);
     const meta = getMeta();
-    meta[imagePath] = { category: validateCategory(req.body.category), alt: validateAlt(req.body.alt) };
+    meta[imagePath] = {
+      category: validateCategory(req.body.category),
+      alt: validateAlt(req.body.alt),
+      tags: validateTags(req.body.tags)
+    };
     saveMeta(meta);
     res.json({ success: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
@@ -430,6 +468,25 @@ app.get('/api/export/zip', auth, (req, res) => {
     }
     archive.finalize();
   } catch (e) { res.status(500).json({ error: 'Export fehlgeschlagen' }); }
+});
+
+// ─── VERWENDUNGSNACHWEIS (Ghost Admin API) ─────────────────────────────────
+app.get('/api/images/usages', auth, async (req, res) => {
+  if (!config.ghostAdminApiUrl || !config.ghostAdminApiKey)
+    return res.json({ configured: false, usages: [] });
+  try {
+    const imgPath = validateImagePath(req.query.path);
+    const imageUrl = `/content/images${imgPath}`;
+    const token = makeGhostJwt(config.ghostAdminApiKey);
+    const apiUrl = `${config.ghostAdminApiUrl}/ghost/api/admin/posts/?limit=100&fields=id,title,url,html`;
+    const resp = await fetch(apiUrl, { headers: { Authorization: `Ghost ${token}` } });
+    if (!resp.ok) return res.status(502).json({ error: 'Ghost API error', status: resp.status });
+    const data = await resp.json();
+    const usages = (data.posts || [])
+      .filter(p => p.html && p.html.includes(imageUrl))
+      .map(p => ({ id: p.id, title: p.title, url: p.url }));
+    res.json({ configured: true, usages });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // Public image serving with CORS (so images can be used on your Ghost blog)
