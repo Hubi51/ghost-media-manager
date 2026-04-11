@@ -246,6 +246,17 @@
 
   .view-btn.active { background: var(--accent); color: white; }
 
+  .resized-toggle {
+    display: flex; align-items: center; gap: 6px;
+    cursor: pointer; font-size: 12px; color: var(--muted);
+    white-space: nowrap;
+  }
+  .resized-toggle input { accent-color: var(--accent); cursor: pointer; }
+  .muted-badge {
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    background: var(--bg3); padding: 2px 8px; border-radius: 99px;
+  }
+
   /* UPLOAD ZONE */
   .upload-zone {
     margin: 16px 24px;
@@ -550,6 +561,23 @@
     width: 0%;
     transition: width 0.3s;
   }
+
+  .cat-input {
+    flex: 1; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 12px; color: var(--text);
+    font-family: var(--font); font-size: 13px; outline: none;
+  }
+  .cat-input:focus { border-color: var(--accent); }
+  .cat-row {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    background: var(--bg3); border: 1px solid var(--border); border-radius: 8px;
+  }
+  .cat-row .cat-name { flex: 1; font-size: 13px; color: var(--text); }
+  .cat-row .cat-rename-input {
+    flex: 1; background: var(--bg2); border: 1px solid var(--accent);
+    border-radius: 6px; padding: 4px 8px; color: var(--text);
+    font-family: var(--font); font-size: 13px; outline: none; display: none;
+  }
 </style>
 </head>
 <body>
@@ -592,6 +620,9 @@
         <span class="count" id="count-all">0</span>
       </div>
       <div id="category-list"></div>
+      <div style="margin-top:auto; padding-top:12px; border-top:1px solid var(--border);">
+        <button class="btn ghost-btn sm" style="width:100%;" onclick="openCatModal()">⚙ Kategorien</button>
+      </div>
     </aside>
 
     <!-- Main -->
@@ -602,6 +633,11 @@
           <button class="view-btn active" title="Grid" onclick="setView('grid', this)">⊞</button>
           <button class="view-btn" title="Liste" onclick="setView('list', this)">☰</button>
         </div>
+        <label class="resized-toggle">
+          <input type="checkbox" id="show-resized-cb" onchange="toggleResized()">
+          <span>Skalierte anzeigen</span>
+        </label>
+        <span class="muted-badge" id="resized-count-badge" style="display:none"></span>
       </div>
 
       <div class="upload-zone" id="upload-zone">
@@ -674,8 +710,27 @@
   <span id="toast-msg">Gespeichert</span>
 </div>
 
+<!-- CATEGORY MODAL -->
+<div id="cat-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:1000; align-items:center; justify-content:center;">
+  <div style="background:var(--bg2); border:1px solid var(--border); border-radius:16px; width:440px; max-width:90vw; overflow:hidden;">
+    <div style="padding:16px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between;">
+      <h3 style="font-size:14px; font-weight:600;">Kategorien verwalten</h3>
+      <button class="btn ghost-btn sm" onclick="closeCatModal()">✕</button>
+    </div>
+    <div style="padding:20px; display:flex; flex-direction:column; gap:16px;">
+      <div style="display:flex; gap:8px;">
+        <input type="text" id="new-cat-input" placeholder="Neue Kategorie..." maxlength="40" class="cat-input"
+          onkeydown="if(event.key==='Enter') addCategory()">
+        <button class="btn sm" onclick="addCategory()">Hinzufügen</button>
+      </div>
+      <div id="cat-modal-list" style="display:flex; flex-direction:column; gap:6px; max-height:320px; overflow-y:auto;"></div>
+    </div>
+  </div>
+</div>
+
 <script>
 let images = [];
+let allImages = [];
 let filtered = [];
 let selectedImage = null;
 let currentCategory = 'all';
@@ -683,6 +738,7 @@ let currentView = 'grid';
 let categories = [];
 let siteUrl = window.location.origin;
 let metaTimer = null;
+let showResized = false;
 
 // AUTH
 async function checkAuth() {
@@ -756,26 +812,178 @@ async function loadConfig() {
   document.getElementById('site-name').textContent = cfg.siteName;
   document.title = cfg.siteName;
   categories = cfg.categories;
+  refreshCategoriesUI();
+}
 
-  const catSelect = document.getElementById('upload-category');
-  const detailCat = document.getElementById('detail-category');
+function refreshCategoriesUI() {
+  // Sidebar category list
   const catList = document.getElementById('category-list');
+  catList.innerHTML = categories.map(cat => `
+    <div class="sidebar-item" data-cat="${cat}" onclick="filterCategory('${cat}', this)">
+      <span>${cat}</span>
+      <span class="count" id="count-${cat.replace(/\s/g,'-')}">0</span>
+    </div>`).join('');
 
-  categories.forEach(cat => {
-    catSelect.innerHTML += `<option value="${cat}">${cat}</option>`;
-    detailCat.innerHTML += `<option value="${cat}">${cat}</option>`;
-    catList.innerHTML += `
-      <div class="sidebar-item" data-cat="${cat}" onclick="filterCategory('${cat}', this)">
-        <span>${cat}</span>
-        <span class="count" id="count-${cat.replace(/\s/g,'-')}">0</span>
-      </div>`;
+  // Upload dropdown
+  const catSelect = document.getElementById('upload-category');
+  catSelect.innerHTML = '<option value="">Kategorie wählen...</option>' +
+    categories.map(cat => `<option value="${cat}">${cat}</option>`).join('');
+
+  // Detail panel dropdown (preserve selection if still valid)
+  const detailCat = document.getElementById('detail-category');
+  const currentVal = detailCat.value;
+  detailCat.innerHTML = '<option value="">Kategorie wählen...</option>' +
+    categories.map(cat => `<option value="${cat}">${cat}</option>`).join('');
+  detailCat.value = categories.includes(currentVal) ? currentVal : '';
+
+  // Reset active category if deleted
+  if (currentCategory !== 'all' && !categories.includes(currentCategory)) {
+    currentCategory = 'all';
+    document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+    const allItem = document.querySelector('[data-cat="all"]');
+    if (allItem) allItem.classList.add('active');
+  } else {
+    // Re-apply active class to correct sidebar item
+    document.querySelectorAll('.sidebar-item').forEach(i => {
+      i.classList.toggle('active', i.dataset.cat === currentCategory);
+    });
+  }
+
+  updateCounts();
+  if (document.getElementById('cat-modal').style.display !== 'none') renderCatList();
+}
+
+// CATEGORY MODAL
+function openCatModal() {
+  document.getElementById('cat-modal').style.display = 'flex';
+  renderCatList();
+}
+
+function closeCatModal() {
+  document.getElementById('cat-modal').style.display = 'none';
+  document.getElementById('new-cat-input').value = '';
+}
+
+function renderCatList() {
+  document.getElementById('cat-modal-list').innerHTML = categories.map(cat => {
+    const isGeneral = cat === 'General';
+    const safeId = cat.replace(/\s/g, '-');
+    return `<div class="cat-row" id="catrow-${safeId}">
+      <span class="cat-name">${cat}</span>
+      <input class="cat-rename-input" type="text" value="${cat}" maxlength="40"
+        onkeydown="if(event.key==='Enter') saveRename('${cat}', this.closest('.cat-row'))">
+      <button class="btn ghost-btn sm" onclick="toggleRename(this.closest('.cat-row'), '${cat}')"
+        title="Umbenennen"${isGeneral ? ' disabled style="opacity:0.4"' : ''}>✏️</button>
+      <button class="btn danger sm" onclick="deleteCategory('${cat}')"
+        title="Löschen"${isGeneral ? ' disabled style="opacity:0.4"' : ''}>🗑️</button>
+    </div>`;
+  }).join('');
+}
+
+function toggleRename(row, catName) {
+  const nameSpan = row.querySelector('.cat-name');
+  const input = row.querySelector('.cat-rename-input');
+  const btn = row.querySelectorAll('button')[0];
+  if (!input.style.display || input.style.display === 'none') {
+    nameSpan.style.display = 'none';
+    input.style.display = '';
+    input.focus();
+    btn.textContent = '💾';
+    btn.onclick = () => saveRename(catName, row);
+  } else {
+    saveRename(catName, row);
+  }
+}
+
+async function saveRename(oldName, row) {
+  const input = row.querySelector('.cat-rename-input');
+  const newName = input.value.trim();
+  if (!newName || newName === oldName) { renderCatList(); return; }
+  const res = await fetch(`/api/categories/${encodeURIComponent(oldName)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: newName })
   });
+  const data = await res.json();
+  if (res.ok) {
+    categories = data.categories;
+    allImages.forEach(img => { if (img.category === oldName) img.category = newName; });
+    applyResizedFilter();
+    if (selectedImage?.category === oldName) {
+      selectedImage.category = newName;
+      document.getElementById('detail-category').value = newName;
+    }
+    refreshCategoriesUI();
+    toast('✅', `Umbenannt in "${newName}"`);
+  } else {
+    toast('❌', data.error || 'Fehler beim Umbenennen');
+    renderCatList();
+  }
+}
+
+async function addCategory() {
+  const input = document.getElementById('new-cat-input');
+  const name = input.value.trim();
+  if (!name) return;
+  const res = await fetch('/api/categories', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    categories = data.categories;
+    input.value = '';
+    refreshCategoriesUI();
+    toast('✅', `Kategorie "${name}" erstellt`);
+  } else {
+    toast('❌', data.error || 'Fehler');
+  }
+}
+
+async function deleteCategory(name) {
+  if (!confirm(`Kategorie "${name}" löschen? Alle Bilder werden zu "General" verschoben.`)) return;
+  const res = await fetch(`/api/categories/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (res.ok) {
+    categories = data.categories;
+    allImages.forEach(img => { if (img.category === name) img.category = 'General'; });
+    applyResizedFilter();
+    if (selectedImage?.category === name) {
+      selectedImage.category = 'General';
+      document.getElementById('detail-category').value = 'General';
+    }
+    refreshCategoriesUI();
+    toast('🗑️', `Kategorie "${name}" gelöscht`);
+  } else {
+    toast('❌', data.error || 'Fehler');
+  }
 }
 
 // IMAGES
 async function loadImages() {
   const res = await fetch('/api/images');
-  images = await res.json();
+  allImages = await res.json();
+  applyResizedFilter();
+  updateCounts();
+  filterImages();
+}
+
+function applyResizedFilter() {
+  images = showResized ? allImages : allImages.filter(img => !img.isResized);
+  const hiddenCount = allImages.filter(img => img.isResized).length;
+  const badge = document.getElementById('resized-count-badge');
+  if (hiddenCount > 0) {
+    badge.textContent = `${hiddenCount} versteckt`;
+    badge.style.display = '';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+function toggleResized() {
+  showResized = document.getElementById('show-resized-cb').checked;
+  applyResizedFilter();
   updateCounts();
   filterImages();
 }
@@ -919,6 +1127,7 @@ async function deleteImage() {
     body: JSON.stringify({ imagePath: selectedImage.path })
   });
   if (res.ok) {
+    allImages = allImages.filter(i => i.path !== selectedImage.path);
     images = images.filter(i => i.path !== selectedImage.path);
     closeDetail();
     updateCounts();
