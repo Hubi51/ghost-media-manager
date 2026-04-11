@@ -7,8 +7,12 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const RESIZED_RE = /_(?:o|\d+)\.[^.]+$/;
+
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const config = JSON.parse(fs.readFileSync('./config.json', 'utf8'));
+if (!Array.isArray(config.categories)) config.categories = [];
+if (!config.categories.includes('General')) config.categories.unshift('General');
 const CONTENT_PATH = path.resolve(config.ghostContentPath);
 
 if (!fs.existsSync(CONTENT_PATH)) {
@@ -137,6 +141,13 @@ const getMeta = () => {
   try { return JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch { return {}; }
 };
 const saveMeta = (meta) => fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+const saveConfig = () => {
+  try {
+    fs.writeFileSync('./config.json', JSON.stringify(config, null, 2), 'utf8');
+  } catch (e) {
+    throw new Error('Config file is not writable. Check file permissions.');
+  }
+};
 
 // ─── IMAGE SCANNER ─────────────────────────────────────────────────────────
 const getAllImages = (dir, baseDir) => {
@@ -154,7 +165,8 @@ const getAllImages = (dir, baseDir) => {
       if (config.allowedExtensions.includes(ext)) {
         results.push({
           path: fullPath.replace(baseDir, '').replace(/\\/g, '/'),
-          name: item, size: stat.size, modified: stat.mtime
+          name: item, size: stat.size, modified: stat.mtime,
+          isResized: RESIZED_RE.test(item)
         });
       }
     }
@@ -167,6 +179,13 @@ const validateCategory = (cat) => {
   if (!cat) return 'General';
   const safe = String(cat).substring(0, 50);
   return config.categories.includes(safe) ? safe : 'General';
+};
+const validateCategoryName = (name) => {
+  if (!name || typeof name !== 'string') throw new Error('Name erforderlich');
+  const trimmed = name.trim();
+  if (!/^[a-zA-Z0-9\u00C0-\u024F _-]{1,40}$/.test(trimmed))
+    throw new Error('Name: 1-40 Zeichen, keine Sonderzeichen');
+  return trimmed;
 };
 const validateAlt = (alt) => String(alt || '').replace(/[<>]/g, '').substring(0, 200);
 const validateImagePath = (p) => {
@@ -219,6 +238,53 @@ app.get('/api/config', auth, (req, res) => res.json({
   allowedExtensions: config.allowedExtensions,
   maxFileSizeMB: config.maxFileSizeMB
 }));
+
+// ─── CATEGORY MANAGEMENT ───────────────────────────────────────────────────
+app.post('/api/categories', auth, (req, res) => {
+  try {
+    const name = validateCategoryName(req.body.name);
+    if (config.categories.includes(name)) return res.status(409).json({ error: 'Kategorie existiert bereits' });
+    config.categories.push(name);
+    saveConfig();
+    res.json({ success: true, categories: config.categories });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.put('/api/categories/:name', auth, (req, res) => {
+  try {
+    const oldName = decodeURIComponent(req.params.name);
+    const newName = validateCategoryName(req.body.name);
+    if (oldName === 'General') return res.status(403).json({ error: 'General kann nicht umbenannt werden' });
+    if (!config.categories.includes(oldName)) return res.status(404).json({ error: 'Kategorie nicht gefunden' });
+    if (config.categories.includes(newName)) return res.status(409).json({ error: 'Kategorie existiert bereits' });
+    config.categories[config.categories.indexOf(oldName)] = newName;
+    saveConfig();
+    const meta = getMeta();
+    let changed = 0;
+    for (const key of Object.keys(meta)) {
+      if (meta[key].category === oldName) { meta[key].category = newName; changed++; }
+    }
+    if (changed > 0) saveMeta(meta);
+    res.json({ success: true, categories: config.categories });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.delete('/api/categories/:name', auth, (req, res) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    if (name === 'General') return res.status(403).json({ error: 'General kann nicht gelöscht werden' });
+    if (!config.categories.includes(name)) return res.status(404).json({ error: 'Kategorie nicht gefunden' });
+    config.categories = config.categories.filter(c => c !== name);
+    saveConfig();
+    const meta = getMeta();
+    let changed = 0;
+    for (const key of Object.keys(meta)) {
+      if (meta[key].category === name) { meta[key].category = 'General'; changed++; }
+    }
+    if (changed > 0) saveMeta(meta);
+    res.json({ success: true, categories: config.categories });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
 
 app.get('/api/images', auth, (req, res) => {
   try {
