@@ -1680,7 +1680,11 @@ async function loadUsages() {
   el.innerHTML = '<span style="font-size:12px;color:var(--muted)">Suche läuft...</span>';
   try {
     const res = await fetch(`/api/images/usages?path=${encodeURIComponent(selectedImage.path)}`);
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      el.innerHTML = `<span style="font-size:12px;color:var(--red)">Fehler: ${data.error || 'HTTP ' + res.status}</span>`;
+      return;
+    }
     if (!data.configured) {
       el.innerHTML = '<span style="font-size:12px;color:var(--muted)">Ghost API nicht konfiguriert — <code style="font-size:10px">ghostAdminApiUrl</code> + <code style="font-size:10px">ghostAdminApiKey</code> in config.json eintragen</span>';
       return;
@@ -1693,7 +1697,7 @@ async function loadUsages() {
       ).join('');
     }
   } catch {
-    el.innerHTML = '<span style="font-size:12px;color:var(--red)">Fehler beim Laden</span>';
+    el.innerHTML = '<span style="font-size:12px;color:var(--red)">Verbindungsfehler</span>';
   }
 }
 
