@@ -256,6 +256,12 @@
     font-family: var(--mono); font-size: 11px; color: var(--muted);
     background: var(--bg3); padding: 2px 8px; border-radius: 99px;
   }
+  .size-url-code {
+    flex: 1; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 10px;
+    font-family: var(--mono); color: var(--accent2);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block;
+  }
 
   /* UPLOAD ZONE */
   .upload-zone {
@@ -683,6 +689,10 @@
           <button class="btn sm" style="margin-top:6px;width:100%;" onclick="copyUrl()">📋 URL kopieren</button>
         </div>
         <div class="field-group">
+          <label>Ghost Bildgrößen</label>
+          <div id="resize-url-list"></div>
+        </div>
+        <div class="field-group">
           <label>Kategorie</label>
           <select id="detail-category" onchange="updateMeta()">
             <option value="">Kategorie wählen...</option>
@@ -865,10 +875,15 @@ function closeCatModal() {
 }
 
 function renderCatList() {
-  document.getElementById('cat-modal-list').innerHTML = categories.map(cat => {
+  const last = categories.length - 1;
+  document.getElementById('cat-modal-list').innerHTML = categories.map((cat, idx) => {
     const isGeneral = cat === 'General';
     const safeId = cat.replace(/\s/g, '-');
+    const upDis = idx === 0 ? ' disabled style="opacity:0.3"' : '';
+    const dnDis = idx === last ? ' disabled style="opacity:0.3"' : '';
     return `<div class="cat-row" id="catrow-${safeId}">
+      <button class="btn ghost-btn sm" onclick="moveCat('${cat}','up')" title="Nach oben"${upDis}>↑</button>
+      <button class="btn ghost-btn sm" onclick="moveCat('${cat}','down')" title="Nach unten"${dnDis}>↓</button>
       <span class="cat-name">${cat}</span>
       <input class="cat-rename-input" type="text" value="${cat}" maxlength="40"
         onkeydown="if(event.key==='Enter') saveRename('${cat}', this.closest('.cat-row'))">
@@ -880,13 +895,30 @@ function renderCatList() {
   }).join('');
 }
 
+async function moveCat(name, dir) {
+  const idx = categories.indexOf(name);
+  if (dir === 'up' && idx <= 0) return;
+  if (dir === 'down' && idx >= categories.length - 1) return;
+  const newOrder = [...categories];
+  const swap = dir === 'up' ? idx - 1 : idx + 1;
+  [newOrder[idx], newOrder[swap]] = [newOrder[swap], newOrder[idx]];
+  const res = await fetch('/api/categories/order', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ categories: newOrder })
+  });
+  const data = await res.json();
+  if (res.ok) { categories = data.categories; refreshCategoriesUI(); }
+  else toast('❌', data.error || 'Fehler');
+}
+
 function toggleRename(row, catName) {
   const nameSpan = row.querySelector('.cat-name');
   const input = row.querySelector('.cat-rename-input');
   const btn = row.querySelectorAll('button')[0];
   if (!input.style.display || input.style.display === 'none') {
     nameSpan.style.display = 'none';
-    input.style.display = '';
+    input.style.display = 'block';
     input.focus();
     btn.textContent = '💾';
     btn.onclick = () => saveRename(catName, row);
@@ -1075,7 +1107,25 @@ function selectImage(imgPath) {
   document.getElementById('detail-alt').value = selectedImage.alt || '';
   document.getElementById('detail-size').value = formatSize(selectedImage.size);
   document.getElementById('detail-category').value = selectedImage.category || '';
+  renderResizeUrls(selectedImage.url);
   renderImages();
+}
+
+function renderResizeUrls(imgUrl) {
+  const sizes = [300, 600, 800, 1000, 1600, 2000];
+  const relativePath = imgUrl.replace('/content/images', '');
+  document.getElementById('resize-url-list').innerHTML = sizes.map(w => {
+    const url = `${siteUrl}/content/images/size/w${w}${relativePath}`;
+    return `<div style="display:flex; gap:6px; align-items:center; margin-bottom:4px;">
+      <code class="size-url-code">w${w} — /size/w${w}/...</code>
+      <button class="btn ghost-btn sm" onclick="copyResizeUrl('${url}')">📋</button>
+    </div>`;
+  }).join('');
+}
+
+function copyResizeUrl(url) {
+  navigator.clipboard.writeText(url);
+  toast('✅', 'URL kopiert!');
 }
 
 function closeDetail() {

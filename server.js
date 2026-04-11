@@ -251,6 +251,21 @@ app.post('/api/categories', auth, (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+app.put('/api/categories/order', auth, (req, res) => {
+  try {
+    const { categories: newOrder } = req.body;
+    if (!Array.isArray(newOrder)) return res.status(400).json({ error: 'Ungültige Liste' });
+    if (!newOrder.includes('General')) return res.status(400).json({ error: 'General muss enthalten sein' });
+    const cur = new Set(config.categories);
+    const inc = new Set(newOrder);
+    if (cur.size !== inc.size || [...cur].some(c => !inc.has(c)))
+      return res.status(400).json({ error: 'Kategorien stimmen nicht überein' });
+    config.categories = newOrder;
+    saveConfig();
+    res.json({ success: true, categories: config.categories });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
 app.put('/api/categories/:name', auth, (req, res) => {
   try {
     const oldName = decodeURIComponent(req.params.name);
